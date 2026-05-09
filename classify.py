@@ -55,6 +55,17 @@ WEATHER_VARIABLES = [
     "precipitation",
 ]
 
+DOMAIN_COLUMNS = [
+    "upRegulationZeroCoded",
+    "upRegulationOneCoded",
+    "upRegulationTwoCoded",
+    "downRegulationZeroCoded",
+    "downRegulationOneCoded",
+    "downRegulationTwoCoded",
+    "upRegulationDelivered",
+    "downRegulationDelivered",
+]
+
 
 def make_target(df):
     df = df.copy()
@@ -93,7 +104,11 @@ def load_data():
         data["dt"] = data["dt"].dt.tz_convert("Europe/Istanbul")
 
     data = make_target(data)
-    keep_cols = ["dt", "net", "system_direction"]
+    for col in DOMAIN_COLUMNS:
+        if col in data.columns:
+            data[col] = pd.to_numeric(data[col], errors="coerce")
+
+    keep_cols = ["dt", "net", "system_direction"] + [c for c in DOMAIN_COLUMNS if c in data.columns]
     data = data[keep_cols].dropna(subset=["dt"]).sort_values("dt")
     data = data.drop_duplicates("dt", keep="last")
     return data
@@ -279,8 +294,57 @@ def add_same_hour_features(df):
     return df
 
 
+def add_domain_features(df):
+    df = df.copy()
+    available = [c for c in DOMAIN_COLUMNS if c in df.columns]
+    if not available:
+        return df
+
+    for col in available:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+        for lag in [24, 48, 168]:
+            df[f"{col}_lag_{lag}"] = df[col].shift(lag)
+
+    if {"upRegulationDelivered", "downRegulationDelivered"}.issubset(df.columns):
+        up = df["upRegulationDelivered"]
+        down = df["downRegulationDelivered"]
+        total = up + down
+        spread = down - up
+        balance_ratio = spread / total.replace(0, np.nan)
+
+        df["reg_total_lag_24"] = total.shift(24)
+        df["reg_total_lag_48"] = total.shift(48)
+        df["reg_total_lag_168"] = total.shift(168)
+        df["reg_balance_ratio_lag_24"] = balance_ratio.shift(24)
+        df["reg_balance_ratio_lag_48"] = balance_ratio.shift(48)
+        df["reg_balance_ratio_lag_168"] = balance_ratio.shift(168)
+        df["reg_total_diff_24_168"] = df["reg_total_lag_24"] - df["reg_total_lag_168"]
+
+        total_history = total.shift(24)
+        ratio_history = balance_ratio.shift(24)
+        for window in [24, 168]:
+            min_periods = max(6, window // 4)
+            total_roll = total_history.rolling(window=window, min_periods=min_periods)
+            ratio_roll = ratio_history.rolling(window=window, min_periods=min_periods)
+            df[f"reg_total_roll_mean_{window}"] = total_roll.mean()
+            df[f"reg_total_roll_std_{window}"] = total_roll.std()
+            df[f"reg_total_roll_max_{window}"] = total_roll.max()
+            df[f"reg_balance_ratio_roll_mean_{window}"] = ratio_roll.mean()
+            df[f"reg_balance_ratio_roll_std_{window}"] = ratio_roll.std()
+
+    if {"upRegulationOneCoded", "downRegulationOneCoded"}.issubset(df.columns):
+        instruction_total = df["upRegulationOneCoded"] + df["downRegulationOneCoded"]
+        instruction_spread = df["downRegulationOneCoded"] - df["upRegulationOneCoded"]
+        instruction_ratio = instruction_spread / instruction_total.replace(0, np.nan)
+        df["instruction_total_lag_24"] = instruction_total.shift(24)
+        df["instruction_total_lag_168"] = instruction_total.shift(168)
+        df["instruction_balance_ratio_lag_24"] = instruction_ratio.shift(24)
+        df["instruction_balance_ratio_lag_168"] = instruction_ratio.shift(168)
+    return df
+
+
 def feature_columns(df):
-    excluded = {"dt", "net", "system_direction"}
+    excluded = {"dt", "net", "system_direction", *DOMAIN_COLUMNS}
     return [c for c in df.columns if c not in excluded]
 
 
@@ -314,6 +378,7 @@ def build_training_data(df):
     df = add_lag_features(df)
     df = add_rolling_features(df)
     df = add_same_hour_features(df)
+    df = add_domain_features(df)
     cols = feature_columns(df)
     train_mask = df["system_direction"].isin(VALID_LABEL_SET)
     train_X = clean_feature_frame(df.loc[train_mask, cols])

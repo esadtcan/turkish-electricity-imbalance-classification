@@ -12,7 +12,7 @@ Valid labels:
 
 ## Current Approach
 
-The current submission is V3.
+The current submission is V4.
 
 ## V1 Approach
 
@@ -104,6 +104,31 @@ Derived weather features:
 - heating degree from mean temperature
 - cooling degree from mean temperature
 
+## V4 Additions
+
+V4 adds domain features from the imbalance sheet itself. The instructor helper does not provide direct demand, renewable generation forecast, PTF/MCP, or SMP loaders, so V4 avoids fragile extra EPIAS API calls. Instead, it uses the regulation-volume components already available in `get_imbalance_data()`.
+
+Important leakage rule:
+
+- raw same-hour regulation values are not used as model features
+- only lagged and rolling versions are used
+
+Domain source columns:
+
+- up-regulation coded volumes
+- down-regulation coded volumes
+- up-regulation delivered volume
+- down-regulation delivered volume
+
+Domain features:
+
+- 24, 48, and 168 hour lags of available regulation columns
+- lagged total delivered regulation volume
+- lagged delivered regulation balance ratio
+- rolling delivered regulation total mean, standard deviation, and maximum over 24 and 168 hours
+- rolling delivered regulation balance-ratio mean and standard deviation over 24 and 168 hours
+- lagged coded instruction total and balance-ratio features
+
 ## Validation
 
 Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, but it is disabled by default for submission runtime. The first V1 temporal holdout check used the last 14 days as validation and achieved `0.6884272997032641` accuracy on the available data snapshot.
@@ -124,9 +149,17 @@ V3 temporal validation with live Open-Meteo weather features:
 
 The 7-day score improved with weather, while the 14-day holdout was slightly lower than V2. Weather loading remains optional in the submitted code; if the API or helper dependencies fail, the model falls back to the V2 feature set.
 
+V4 temporal validation with weather and domain lag/rolling features:
+
+- last 7 days: `0.6923076923076923`
+- last 14 days: `0.7359050445103857`
+- last 21 days: `0.7049504950495049`
+
+V4 improved the 14-day holdout from V2's `0.7181008902077152` and V3's `0.712166172106825` to `0.7359050445103857`.
+
 ## Files
 
-- `classify.py`: final V3 submission script
+- `classify.py`: final V4 submission script
 - `classify_helper.py`: instructor-provided helper file
 - `classify_seasonal_naive.py`: instructor example
 - `classify_differenced_lag.py`: instructor example
