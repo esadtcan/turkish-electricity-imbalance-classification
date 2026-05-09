@@ -12,7 +12,7 @@ Valid labels:
 
 ## Current Approach
 
-The current submission is V4.
+The current submission is V5.
 
 ## V1 Approach
 
@@ -157,9 +157,46 @@ V4 temporal validation with weather and domain lag/rolling features:
 
 V4 improved the 14-day holdout from V2's `0.7181008902077152` and V3's `0.712166172106825` to `0.7359050445103857`.
 
+## V5 Additions
+
+V5 adds classical time-series representation features using only `numpy` and `pandas`. These features summarize recent net-imbalance windows without using future information.
+
+PAA features:
+
+- 4 segment means from the recent 24-hour history window
+- 7 daily segment means from the recent 168-hour history window
+
+SAX-like features:
+
+- standardized recent-window symbol ratios over 24 and 168 hours
+- four bins: very low, low, high, very high
+
+Spectral features:
+
+- normalized low-order DFT magnitudes
+- total spectral power
+- dominant spectral concentration
+- low-frequency power share
+- 24-hour cycle power share
+- spectral entropy
+
+Spectral density versus spectral concentration:
+
+- spectral density describes how signal power is distributed across frequencies
+- spectral concentration is a compact summary of how much of that power is concentrated in selected or dominant frequencies
+- V5 uses concentration/power summaries, not a full spectral density estimate
+
+V5 temporal validation:
+
+- last 7 days: `0.6923076923076923`
+- last 14 days: `0.7359050445103857`
+- last 21 days: `0.7069306930693069`
+
+V5 kept the 14-day holdout equal to V4 and slightly improved the 21-day holdout.
+
 ## Files
 
-- `classify.py`: final V4 submission script
+- `classify.py`: final V5 submission script
 - `classify_helper.py`: instructor-provided helper file
 - `classify_seasonal_naive.py`: instructor example
 - `classify_differenced_lag.py`: instructor example
