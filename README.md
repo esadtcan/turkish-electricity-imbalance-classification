@@ -244,15 +244,28 @@ Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, b
 | V4 | 0.6923 | 0.7359 | 0.7050 |
 | V5 | 0.6923 | 0.7359 | 0.7069 |
 | V6 | 0.7160 | 0.7478 | 0.6970 |
-| V7 | 0.7278 | 0.7507 | 0.7109 |
+| V7 | 0.7219 | 0.7804 | 0.7050 |
 
-The 14-day holdout was used as the main comparison point. V7 improved the 14-day and 21-day holdouts compared with the previous V7 tree-depth setting, while keeping the 7-day holdout close to the earlier result.
+The 14-day holdout was used as the main comparison point. The selected V7 setting improves the 14-day holdout substantially while keeping the 7-day and 21-day holdouts close to the earlier tuned ExtraTrees result.
 
-V7 was selected as the current submission because it achieved the best 14-day and 21-day validation performance among the submission-compatible feature/model versions tested, and it remained compatible with the submission system's runtime and library constraints.
+V7 was selected as the current submission because it achieved the strongest 14-day validation performance among the submission-compatible feature/model versions tested, improved the 30-day holdout compared with the previous tuned setting, and remained compatible with the submission system's runtime and library constraints.
 
 ## ExtraTrees Parameter Tuning
 
-ExtraTrees parameters are evaluated locally in `experiments/tune_extra_trees.py`. The selected setting is `n_estimators=300`, `max_depth=None`, `min_samples_leaf=4`, `max_features="sqrt"`, and `class_weight="balanced"`. A 500-tree variant reached a slightly higher 14-day score, but it reduced the 7-day and 21-day holdouts, so it was not selected as the default submission model.
+ExtraTrees parameters are evaluated locally in `experiments/tune_extra_trees.py` and `experiments/optuna_extra_trees_search.py`. The selected setting is `n_estimators=200`, `criterion="entropy"`, `max_depth=26`, `min_samples_split=24`, `min_samples_leaf=1`, `max_features=0.70`, `bootstrap=True`, `max_samples=0.50`, `class_weight="balanced"`, and `random_state=11`.
+
+## Parameter Optimization
+
+The final Optuna search optimized the 14-day holdout first, then the best candidates were checked on 7, 21, and 30 day holdouts.
+
+| Model / candidate | 7-day holdout | 14-day holdout | 21-day holdout | 30-day holdout |
+|---|---:|---:|---:|---:|
+| Previous tuned ExtraTrees | 0.7278 | 0.7507 | 0.7109 | 0.6186 |
+| Trial 370 family | 0.7219 | 0.7804 | 0.7050 | 0.6269 |
+| Trial 95 | 0.7101 | 0.7715 | 0.7149 | 0.6227 |
+| Trial 240 family | 0.6923 | 0.7715 | 0.6970 | 0.6366 |
+
+Trial 370 was selected because it produced the strongest 14-day holdout and improved the 30-day holdout compared with the previous tuned model, while the 7-day and 21-day reductions were relatively small.
 
 ## Alternative Model Experiments
 
@@ -260,7 +273,7 @@ Alternative models are evaluated in `experiments/benchmark_models.py` so that th
 
 | Model | 7-day holdout | 14-day holdout | 21-day holdout |
 |---|---:|---:|---:|
-| ExtraTrees | 0.7278 | 0.7507 | 0.7109 |
+| ExtraTrees | 0.7219 | 0.7804 | 0.7050 |
 | Soft voting | 0.7101 | 0.7270 | 0.7030 |
 | RandomForest | 0.6805 | 0.7122 | 0.6495 |
 | LogisticRegression | 0.6746 | 0.7062 | 0.6277 |
@@ -276,7 +289,6 @@ Several local experiments were tested without changing the submitted `classify.p
 
 | Experiment | Outcome |
 |---|---|
-| Broader ExtraTrees parameter search | Found higher 14-day scores, but the best candidates reduced either the 7-day or 21-day holdout. The current tuned setting remained more balanced. |
 | Multi-seed ExtraTrees averaging | Probability averaging across 3, 5, and 7 seeds did not improve the validation windows consistently. Some individual seeds improved one holdout but degraded another. |
 | SMTS-like codebook features | A 64-symbol codebook improved the 14-day and 21-day holdouts, but it reduced the 7-day holdout substantially, so it was not added to the submission model. |
 | Feature block ablation | Removing weather or SAX improved the 14-day holdout but hurt other windows. Removing domain features improved the 21-day holdout but reduced the 14-day score. |

@@ -668,12 +668,16 @@ def train_model(train_X, train_y):
     class_counts = train_y.value_counts()
     min_count = int(class_counts.min()) if len(class_counts) else 0
     classifier = ExtraTreesClassifier(
-        n_estimators=300,
-        max_depth=None,
-        min_samples_leaf=4,
-        max_features="sqrt",
+        n_estimators=200,
+        criterion="entropy",
+        max_depth=26,
+        min_samples_split=24,
+        min_samples_leaf=1,
+        max_features=0.70,
+        bootstrap=True,
+        max_samples=0.50,
         class_weight="balanced" if min_count >= 10 else None,
-        random_state=48,
+        random_state=11,
         n_jobs=-1,
     )
     return Pipeline(

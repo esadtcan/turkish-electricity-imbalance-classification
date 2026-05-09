@@ -2,3 +2,5 @@
 .cache.sqlite-*
 __pycache__/
 *.pyc
+experiments/optuna_extra_trees_trials.jsonl
+experiments/optuna_extra_trees_top20_validation.csv
