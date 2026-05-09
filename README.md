@@ -267,6 +267,22 @@ The final Optuna search optimized the 14-day holdout first, then the best candid
 
 Trial 370 was selected because it produced the strongest 14-day holdout and improved the 30-day holdout compared with the previous tuned model, while the 7-day and 21-day reductions were relatively small.
 
+## Hourly Error Analysis
+
+Hourly validation diagnostics are available in `experiments/hourly_error_analysis.py`. After selecting the optimized ExtraTrees parameters, the weakest hours are concentrated around the day boundary and evening transition periods.
+
+| Hour | 7-day holdout | 14-day holdout | 21-day holdout | Note |
+|---:|---:|---:|---:|---|
+| 0 | 0.7143 | 0.5714 | 0.4286 | weak on longer holdouts |
+| 1 | 0.8571 | 0.7143 | 0.5714 | night-start transition |
+| 2 | 0.7143 | 0.6429 | 0.5714 | night-start transition |
+| 19 | 0.5714 | 0.6429 | 0.5238 | evening transition |
+| 20 | 0.4286 | 0.7143 | 0.7619 | weak in the 7-day window |
+| 22 | 0.7143 | 0.7143 | 0.5714 | late evening transition |
+| 23 | 0.6250 | 0.6000 | 0.5000 | day-end transition |
+
+The strongest hours are generally morning and midday periods, especially hours 7, 9, 11, 13, and 15. Most errors are Positive/Negative confusions; Neutral is rarely predicted because it is rare in the recent validation data.
+
 ## Alternative Model Experiments
 
 Alternative models are evaluated in `experiments/benchmark_models.py` so that the successful `classify.py` submission path remains unchanged. These experiments use the same V7 engineered feature matrix and the same 7, 14, and 21 day temporal holdouts.
