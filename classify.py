@@ -104,11 +104,26 @@ def _label_code(series):
 
 def add_lag_features(df):
     df = df.copy()
-    for lag in [24, 48, 72, 168]:
+    for lag in [24, 48, 72, 168, 336]:
         df[f"net_lag_{lag}"] = df["net"].shift(lag)
     df["class_lag_24"] = _label_code(df["system_direction"].shift(24))
     df["class_lag_168"] = _label_code(df["system_direction"].shift(168))
+    df["class_lag_336"] = _label_code(df["system_direction"].shift(336))
     return df
+
+
+def _slope(values):
+    values = np.asarray(values, dtype=float)
+    mask = np.isfinite(values)
+    if mask.sum() < max(6, len(values) // 4):
+        return np.nan
+    y = values[mask]
+    x = np.arange(len(values), dtype=float)[mask]
+    x = x - x.mean()
+    denom = np.dot(x, x)
+    if denom == 0:
+        return 0.0
+    return float(np.dot(x, y - y.mean()) / denom)
 
 
 def add_rolling_features(df):
@@ -127,6 +142,11 @@ def add_rolling_features(df):
         df[f"net_roll_min_{window}"] = roll.min()
         df[f"net_roll_max_{window}"] = roll.max()
         df[f"net_roll_median_{window}"] = roll.median()
+        df[f"net_roll_q25_{window}"] = roll.quantile(0.25)
+        df[f"net_roll_q75_{window}"] = roll.quantile(0.75)
+        df[f"net_roll_range_{window}"] = df[f"net_roll_max_{window}"] - df[f"net_roll_min_{window}"]
+        df[f"net_roll_iqr_{window}"] = df[f"net_roll_q75_{window}"] - df[f"net_roll_q25_{window}"]
+        df[f"net_roll_slope_{window}"] = roll.apply(_slope, raw=True)
 
     for window in [24, 168]:
         min_periods = max(6, window // 4)
@@ -136,12 +156,53 @@ def add_rolling_features(df):
 
     df["net_diff_24_168"] = df["net_lag_24"] - df["net_lag_168"]
     df["net_diff_48_168"] = df["net_lag_48"] - df["net_lag_168"]
+    df["net_diff_168_336"] = df["net_lag_168"] - df["net_lag_336"]
+    return df
+
+
+def add_same_hour_features(df):
+    df = df.copy()
+    same_hour_net = pd.concat(
+        [df["net"].shift(24 * day).rename(f"same_hour_net_d{day}") for day in range(1, 15)],
+        axis=1,
+    )
+    same_hour_class = pd.concat(
+        [_label_code(df["system_direction"].shift(24 * day)).rename(f"same_hour_class_d{day}") for day in range(1, 15)],
+        axis=1,
+    )
+
+    recent_net = same_hour_net.iloc[:, :7]
+    df["same_hour_mean_7d"] = recent_net.mean(axis=1, skipna=True)
+    df["same_hour_std_7d"] = recent_net.std(axis=1, skipna=True)
+    df["same_hour_min_7d"] = recent_net.min(axis=1, skipna=True)
+    df["same_hour_max_7d"] = recent_net.max(axis=1, skipna=True)
+    df["same_hour_median_7d"] = recent_net.median(axis=1, skipna=True)
+    df["same_hour_mean_14d"] = same_hour_net.mean(axis=1, skipna=True)
+    df["same_hour_std_14d"] = same_hour_net.std(axis=1, skipna=True)
+    df["same_hour_last_vs_7d_mean"] = df["net_lag_24"] - df["same_hour_mean_7d"]
+    df["same_hour_week_vs_14d_mean"] = df["net_lag_168"] - df["same_hour_mean_14d"]
+
+    recent_class = same_hour_class.iloc[:, :7]
+    df["same_hour_positive_ratio_7d"] = recent_class.eq(1.0).where(recent_class.notna()).mean(axis=1)
+    df["same_hour_negative_ratio_7d"] = recent_class.eq(-1.0).where(recent_class.notna()).mean(axis=1)
+    df["same_hour_neutral_ratio_7d"] = recent_class.eq(0.0).where(recent_class.notna()).mean(axis=1)
+    df["same_hour_positive_ratio_14d"] = same_hour_class.eq(1.0).where(same_hour_class.notna()).mean(axis=1)
+    df["same_hour_negative_ratio_14d"] = same_hour_class.eq(-1.0).where(same_hour_class.notna()).mean(axis=1)
+    df["same_hour_neutral_ratio_14d"] = same_hour_class.eq(0.0).where(same_hour_class.notna()).mean(axis=1)
     return df
 
 
 def feature_columns(df):
     excluded = {"dt", "net", "system_direction"}
     return [c for c in df.columns if c not in excluded]
+
+
+def clean_feature_frame(features):
+    features = features.copy()
+    for col in features.columns:
+        features[col] = pd.to_numeric(features[col], errors="coerce")
+    features = features.mask(np.isinf(features), np.nan)
+    return features
 
 
 def build_base_table(imbalance_data, last_datetime):
@@ -162,15 +223,16 @@ def build_training_data(df):
     df = add_calendar_features(df)
     df = add_lag_features(df)
     df = add_rolling_features(df)
+    df = add_same_hour_features(df)
     cols = feature_columns(df)
     train_mask = df["system_direction"].isin(VALID_LABEL_SET)
-    train_X = df.loc[train_mask, cols].replace([np.inf, -np.inf], np.nan)
+    train_X = clean_feature_frame(df.loc[train_mask, cols])
     train_y = df.loc[train_mask, "system_direction"]
     return df, train_X, train_y, cols
 
 
 def build_next_day_features(df, feature_cols):
-    next_day_X = df.iloc[-24:][feature_cols].replace([np.inf, -np.inf], np.nan)
+    next_day_X = clean_feature_frame(df.iloc[-24:][feature_cols])
     return next_day_X
 
 
@@ -246,9 +308,9 @@ def run_local_validation(df, feature_cols):
     cutoff = trainable["dt"].max() - pd.Timedelta(days=14)
     mask_train = df["system_direction"].isin(VALID_LABEL_SET) & (df["dt"] < cutoff)
     mask_valid = df["system_direction"].isin(VALID_LABEL_SET) & (df["dt"] >= cutoff)
-    X_train = df.loc[mask_train, feature_cols].replace([np.inf, -np.inf], np.nan)
+    X_train = clean_feature_frame(df.loc[mask_train, feature_cols])
     y_train = df.loc[mask_train, "system_direction"]
-    X_valid = df.loc[mask_valid, feature_cols].replace([np.inf, -np.inf], np.nan)
+    X_valid = clean_feature_frame(df.loc[mask_valid, feature_cols])
     y_valid = df.loc[mask_valid, "system_direction"]
     if len(X_train) < 200 or len(X_valid) == 0 or y_train.nunique() < 2:
         return None
@@ -257,6 +319,29 @@ def run_local_validation(df, feature_cols):
     if model is None:
         return None
     return accuracy_score(y_valid, model.predict(X_valid))
+
+
+def run_temporal_validations(df, feature_cols, validation_days=(7, 14, 21)):
+    scores = {}
+    trainable = df[df["system_direction"].isin(VALID_LABEL_SET)].copy()
+    if len(trainable) < 24 * 60:
+        return scores
+
+    last_target_dt = trainable["dt"].max()
+    for days in validation_days:
+        cutoff = last_target_dt - pd.Timedelta(days=days)
+        mask_train = df["system_direction"].isin(VALID_LABEL_SET) & (df["dt"] < cutoff)
+        mask_valid = df["system_direction"].isin(VALID_LABEL_SET) & (df["dt"] >= cutoff)
+        X_train = clean_feature_frame(df.loc[mask_train, feature_cols])
+        y_train = df.loc[mask_train, "system_direction"]
+        X_valid = clean_feature_frame(df.loc[mask_valid, feature_cols])
+        y_valid = df.loc[mask_valid, "system_direction"]
+        if len(X_train) < 200 or len(X_valid) == 0 or y_train.nunique() < 2:
+            continue
+        model = train_model(X_train, y_train)
+        if model is not None:
+            scores[days] = accuracy_score(y_valid, model.predict(X_valid))
+    return scores
 
 
 def main():

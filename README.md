@@ -10,6 +10,10 @@ Valid labels:
 - `Negative`
 - `Neutral`
 
+## Current Approach
+
+The current submission is V2.
+
 ## V1 Approach
 
 V1 is a simple and robust tabular model. It avoids heavy backtesting and external model dependencies so that the submitted code stays within the runtime and memory limits.
@@ -53,13 +57,44 @@ Rolling features:
 - positive, negative, and neutral class ratios over 24 and 168 hours
 - simple lag-difference features against the weekly lag
 
+## V2 Additions
+
+V2 keeps the same robust `ExtraTreesClassifier` setup and expands the time-domain feature set without adding external data dependencies.
+
+Additional lag features:
+
+- `net_lag_336`
+- `class_lag_336`
+- `net_diff_168_336`
+
+Additional rolling features:
+
+- 25th and 75th percentiles over 24, 48, and 168 hours
+- rolling range and interquartile range over 24, 48, and 168 hours
+- rolling slope over 24, 48, and 168 hours
+
+Same-hour historical features:
+
+- same-hour mean, standard deviation, minimum, maximum, and median over the last 7 days
+- same-hour mean and standard deviation over the last 14 days
+- same-hour positive, negative, and neutral class ratios over 7 and 14 days
+- differences between recent same-hour lags and same-hour averages
+
 ## Validation
 
 Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, but it is disabled by default for submission runtime. The first V1 temporal holdout check used the last 14 days as validation and achieved `0.6884272997032641` accuracy on the available data snapshot.
 
+V2 temporal validation on the same data snapshot:
+
+- last 7 days: `0.6390532544378699`
+- last 14 days: `0.7181008902077152`
+- last 21 days: `0.6712871287128713`
+
+The main comparison point is the 14-day holdout, where V2 improved from `0.6884272997032641` to `0.7181008902077152`.
+
 ## Files
 
-- `classify.py`: final V1 submission script
+- `classify.py`: final V2 submission script
 - `classify_helper.py`: instructor-provided helper file
 - `classify_seasonal_naive.py`: instructor example
 - `classify_differenced_lag.py`: instructor example
