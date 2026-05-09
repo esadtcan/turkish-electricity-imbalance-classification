@@ -448,6 +448,56 @@ def add_representation_features(df):
     return df
 
 
+def _interval_window_stat(series, base_lag, offset, window, stat_name):
+    shifted = series.shift(base_lag + offset)
+    roll = shifted.rolling(window=window, min_periods=max(6, window // 2))
+    if stat_name == "mean":
+        return roll.mean()
+    if stat_name == "std":
+        return roll.std()
+    if stat_name == "min":
+        return roll.min()
+    if stat_name == "max":
+        return roll.max()
+    if stat_name == "slope":
+        return roll.apply(_slope, raw=True)
+    return pd.Series(np.nan, index=series.index)
+
+
+def _interval_class_ratio(class_series, base_lag, offset, window, target_label):
+    shifted = class_series.shift(base_lag + offset)
+    known = shifted.notna()
+    indicator = pd.Series(np.where(known, shifted == target_label, np.nan), index=class_series.index)
+    return indicator.rolling(window=window, min_periods=max(6, window // 2)).mean()
+
+
+def add_interval_features(df):
+    df = df.copy()
+    interval_stats = ["mean", "std", "min", "max", "slope"]
+
+    for day_index in range(7):
+        offset = day_index * 24
+        prefix = f"tsbf_168_day_{day_index + 1}"
+        for stat in interval_stats:
+            df[f"{prefix}_{stat}"] = _interval_window_stat(df["net"], 24, offset, 24, stat)
+        df[f"{prefix}_positive_ratio"] = _interval_class_ratio(
+            df["system_direction"], 24, offset, 24, "Positive"
+        )
+        df[f"{prefix}_negative_ratio"] = _interval_class_ratio(
+            df["system_direction"], 24, offset, 24, "Negative"
+        )
+        df[f"{prefix}_neutral_ratio"] = _interval_class_ratio(
+            df["system_direction"], 24, offset, 24, "Neutral"
+        )
+
+    for block_index in range(4):
+        offset = block_index * 6
+        prefix = f"tsbf_24_block_{block_index + 1}"
+        for stat in interval_stats:
+            df[f"{prefix}_{stat}"] = _interval_window_stat(df["net"], 24, offset, 6, stat)
+    return df
+
+
 def feature_columns(df):
     excluded = {"dt", "net", "system_direction", *DOMAIN_COLUMNS}
     return [c for c in df.columns if c not in excluded]
@@ -485,6 +535,7 @@ def build_training_data(df):
     df = add_same_hour_features(df)
     df = add_domain_features(df)
     df = add_representation_features(df)
+    df = add_interval_features(df)
     cols = feature_columns(df)
     train_mask = df["system_direction"].isin(VALID_LABEL_SET)
     train_X = clean_feature_frame(df.loc[train_mask, cols])

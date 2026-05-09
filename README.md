@@ -12,7 +12,7 @@ Valid labels:
 
 ## Current Approach
 
-The current submission is V5.
+The current submission is V6.
 
 ## V1 Approach
 
@@ -158,6 +158,21 @@ Spectral density versus spectral concentration:
 - spectral concentration is a compact summary of how much of that power is concentrated in selected or dominant frequencies
 - V5 uses concentration/power summaries, not a full spectral density estimate
 
+## V6 Additions
+
+V6 adds manually implemented TSBF-like interval features. These split recent history into intervals and summarize each interval without using future information.
+
+168-hour interval features:
+
+- seven 24-hour intervals from the recent weekly history
+- interval mean, standard deviation, minimum, maximum, and slope
+- interval Positive, Negative, and Neutral class ratios
+
+24-hour interval features:
+
+- four 6-hour blocks from the recent daily history
+- interval mean, standard deviation, minimum, maximum, and slope
+
 ## Validation
 
 Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, but it is disabled by default for submission runtime. The first V1 temporal holdout check used the last 14 days as validation and achieved `0.6884272997032641` accuracy on the available data snapshot.
@@ -194,9 +209,17 @@ V5 temporal validation:
 
 V5 kept the 14-day holdout equal to V4 and slightly improved the 21-day holdout.
 
+V6 temporal validation:
+
+- last 7 days: `0.7159763313609467`
+- last 14 days: `0.7477744807121661`
+- last 21 days: `0.697029702970297`
+
+V6 improved the 7-day and 14-day holdouts, but the 21-day holdout was slightly lower than V5.
+
 ## Files
 
-- `classify.py`: final V5 submission script
+- `classify.py`: final V6 submission script
 - `classify_helper.py`: instructor-provided helper file
 - `classify_seasonal_naive.py`: instructor example
 - `classify_differenced_lag.py`: instructor example
