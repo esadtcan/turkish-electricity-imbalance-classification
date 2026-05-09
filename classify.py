@@ -498,6 +498,118 @@ def add_interval_features(df):
     return df
 
 
+def _autocorr(values, lag):
+    values = np.asarray(values, dtype=float)
+    mask = np.isfinite(values)
+    if mask.sum() < max(12, len(values) // 2) or len(values) <= lag:
+        return np.nan
+    x = values[mask]
+    if len(x) <= lag:
+        return np.nan
+    a = x[:-lag]
+    b = x[lag:]
+    if a.std() == 0 or b.std() == 0:
+        return 0.0
+    return float(np.corrcoef(a, b)[0, 1])
+
+
+def _mean_abs_change(values):
+    values = np.asarray(values, dtype=float)
+    values = values[np.isfinite(values)]
+    if len(values) < 2:
+        return np.nan
+    return float(np.mean(np.abs(np.diff(values))))
+
+
+def _threshold_crossing_count(values, threshold):
+    values = np.asarray(values, dtype=float)
+    values = values[np.isfinite(values)]
+    if len(values) < 2:
+        return np.nan
+    centered = values - threshold
+    return float(np.sum(centered[1:] * centered[:-1] < 0))
+
+
+def _mad(values):
+    values = np.asarray(values, dtype=float)
+    values = values[np.isfinite(values)]
+    if len(values) == 0:
+        return np.nan
+    med = np.median(values)
+    return float(np.median(np.abs(values - med)))
+
+
+def _haar_coeff(values, level, position):
+    values = np.asarray(values, dtype=float)
+    mask = np.isfinite(values)
+    if mask.sum() < max(12, len(values) // 2):
+        return np.nan
+    x = values.copy()
+    if not np.isfinite(x).all():
+        fill = np.nanmedian(x)
+        if not np.isfinite(fill):
+            return np.nan
+        x = np.where(np.isfinite(x), x, fill)
+
+    n_segments = 2 ** level
+    segment_length = len(x) // n_segments
+    if segment_length < 2 or position >= n_segments:
+        return np.nan
+    start = position * segment_length
+    mid = start + segment_length // 2
+    end = start + segment_length
+    left = x[start:mid]
+    right = x[mid:end]
+    if len(left) == 0 or len(right) == 0:
+        return np.nan
+    return float(left.mean() - right.mean())
+
+
+def add_acf_distribution_wavelet_features(df):
+    df = df.copy()
+    net_history = df["net"].shift(24)
+
+    for window in [48, 168]:
+        roll = net_history.rolling(window=window, min_periods=max(24, window // 2))
+        for lag in [1, 2, 6, 12, 24]:
+            if lag < window:
+                df[f"acf_{window}_lag_{lag}"] = roll.apply(
+                    lambda values, lag_value=lag: _autocorr(values, lag_value),
+                    raw=True,
+                )
+        df[f"dist_skew_{window}"] = roll.skew()
+        df[f"dist_kurt_{window}"] = roll.kurt()
+        df[f"dist_mad_{window}"] = roll.apply(_mad, raw=True)
+        df[f"dist_mean_abs_change_{window}"] = roll.apply(_mean_abs_change, raw=True)
+        df[f"dist_zero_crossings_{window}"] = roll.apply(
+            lambda values: _threshold_crossing_count(values, 0.0),
+            raw=True,
+        )
+        df[f"dist_pos50_crossings_{window}"] = roll.apply(
+            lambda values: _threshold_crossing_count(values, 50.0),
+            raw=True,
+        )
+        df[f"dist_neg50_crossings_{window}"] = roll.apply(
+            lambda values: _threshold_crossing_count(values, -50.0),
+            raw=True,
+        )
+
+    for level in [1, 2, 3]:
+        for position in range(2 ** level):
+            df[f"haar_168_l{level}_p{position + 1}"] = net_history.rolling(
+                window=168,
+                min_periods=84,
+            ).apply(
+                lambda values, level_value=level, position_value=position: _haar_coeff(
+                    values,
+                    level_value,
+                    position_value,
+                ),
+                raw=True,
+            )
+    return df
+
+
 def feature_columns(df):
     excluded = {"dt", "net", "system_direction", *DOMAIN_COLUMNS}
     return [c for c in df.columns if c not in excluded]
@@ -536,6 +648,7 @@ def build_training_data(df):
     df = add_domain_features(df)
     df = add_representation_features(df)
     df = add_interval_features(df)
+    df = add_acf_distribution_wavelet_features(df)
     cols = feature_columns(df)
     train_mask = df["system_direction"].isin(VALID_LABEL_SET)
     train_X = clean_feature_frame(df.loc[train_mask, cols])

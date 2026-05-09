@@ -12,7 +12,7 @@ Valid labels:
 
 ## Current Approach
 
-The current submission is V6.
+The current submission is V7.
 
 ## V1 Approach
 
@@ -173,6 +173,29 @@ V6 adds manually implemented TSBF-like interval features. These split recent his
 - four 6-hour blocks from the recent daily history
 - interval mean, standard deviation, minimum, maximum, and slope
 
+## V7 Additions
+
+V7 adds additional features inspired by the time-domain, similarity, and representation lecture slides.
+
+ACF features:
+
+- rolling autocorrelation over 48 and 168 hour windows
+- lags 1, 2, 6, 12, and 24
+
+Distribution and change features:
+
+- rolling skewness and kurtosis
+- median absolute deviation
+- mean absolute change
+- zero crossing count
+- threshold crossing counts around `+50` and `-50`
+
+Manual Haar/DWT-like features:
+
+- 168-hour history window
+- Haar-style coarse-to-fine mean differences
+- levels 1, 2, and 3
+
 ## Validation
 
 Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, but it is disabled by default for submission runtime. The first V1 temporal holdout check used the last 14 days as validation and achieved `0.6884272997032641` accuracy on the available data snapshot.
@@ -217,9 +240,17 @@ V6 temporal validation:
 
 V6 improved the 7-day and 14-day holdouts, but the 21-day holdout was slightly lower than V5.
 
+V7 temporal validation:
+
+- last 7 days: `0.7337278106508875`
+- last 14 days: `0.7477744807121661`
+- last 21 days: `0.7089108910891089`
+
+V7 kept the 14-day holdout equal to V6 while improving the 7-day and 21-day holdouts.
+
 ## Files
 
-- `classify.py`: final V6 submission script
+- `classify.py`: final V7 submission script
 - `classify_helper.py`: instructor-provided helper file
 - `classify_seasonal_naive.py`: instructor example
 - `classify_differenced_lag.py`: instructor example
