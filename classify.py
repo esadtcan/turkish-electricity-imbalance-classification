@@ -1,0 +1,286 @@
+import os
+import sys
+from datetime import datetime
+
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import ExtraTreesClassifier
+from sklearn.impute import SimpleImputer
+from sklearn.metrics import accuracy_score
+from sklearn.pipeline import Pipeline
+
+
+HELPER_DIR = os.path.join(os.path.dirname(__file__), "project_repo", "Example Codes")
+if HELPER_DIR not in sys.path:
+    sys.path.insert(0, HELPER_DIR)
+
+try:
+    from classify_helper import get_imbalance_data
+except ModuleNotFoundError:
+    def get_imbalance_data():
+        imbalance_url = (
+            "https://docs.google.com/spreadsheets/d/"
+            "1ow3xkQS56qnUY78dxxoPdRJ4lXSCJtLrcV-Gwepovu0/"
+            "export?format=csv&gid=206544102"
+        )
+        imbalance_data = pd.read_csv(imbalance_url)
+        imbalance_data["dt"] = pd.to_datetime(
+            imbalance_data["date"].astype(str)
+            + " "
+            + imbalance_data["hour"].astype(str).str.zfill(2)
+            + ":00:00"
+        )
+        return imbalance_data
+
+
+VALID_LABELS = ["Positive", "Negative", "Neutral"]
+VALID_LABEL_SET = set(VALID_LABELS)
+START_DATE = "2024-01-01"
+RUN_LOCAL_VALIDATION = False
+
+
+def make_target(df):
+    df = df.copy()
+    if "net" not in df.columns:
+        if {"downRegulation", "upRegulation"}.issubset(df.columns):
+            df["net"] = df["downRegulation"] - df["upRegulation"]
+        else:
+            df["net"] = np.nan
+
+    net_values = pd.to_numeric(df["net"], errors="coerce")
+    df["net"] = net_values
+    df["system_direction"] = np.select(
+        [net_values >= 50, net_values <= -50],
+        ["Positive", "Negative"],
+        default="Neutral",
+    )
+    df.loc[net_values.isna(), "system_direction"] = np.nan
+    return df
+
+
+def load_data():
+    data = get_imbalance_data()
+    data = data.copy()
+    if "dt" not in data.columns:
+        data["dt"] = pd.to_datetime(
+            data["date"].astype(str)
+            + " "
+            + data["hour"].astype(str).str.zfill(2)
+            + ":00:00"
+        )
+
+    data["dt"] = pd.to_datetime(data["dt"], errors="coerce")
+    if getattr(data["dt"].dt, "tz", None) is None:
+        data["dt"] = data["dt"].dt.tz_localize("Europe/Istanbul")
+    else:
+        data["dt"] = data["dt"].dt.tz_convert("Europe/Istanbul")
+
+    data = make_target(data)
+    keep_cols = ["dt", "net", "system_direction"]
+    data = data[keep_cols].dropna(subset=["dt"]).sort_values("dt")
+    data = data.drop_duplicates("dt", keep="last")
+    return data
+
+
+def add_calendar_features(df):
+    df = df.copy()
+    dt = df["dt"]
+    df["hour"] = dt.dt.hour
+    df["day_of_week"] = dt.dt.dayofweek
+    df["is_weekend"] = (df["day_of_week"] >= 5).astype(int)
+    df["month"] = dt.dt.month
+    df["day_of_year"] = dt.dt.dayofyear
+    df["hour_sin"] = np.sin(2 * np.pi * df["hour"] / 24.0)
+    df["hour_cos"] = np.cos(2 * np.pi * df["hour"] / 24.0)
+    df["day_of_year_sin"] = np.sin(2 * np.pi * df["day_of_year"] / 366.0)
+    df["day_of_year_cos"] = np.cos(2 * np.pi * df["day_of_year"] / 366.0)
+    return df
+
+
+def _label_code(series):
+    mapping = {"Negative": -1.0, "Neutral": 0.0, "Positive": 1.0}
+    return series.map(mapping)
+
+
+def add_lag_features(df):
+    df = df.copy()
+    for lag in [24, 48, 72, 168]:
+        df[f"net_lag_{lag}"] = df["net"].shift(lag)
+    df["class_lag_24"] = _label_code(df["system_direction"].shift(24))
+    df["class_lag_168"] = _label_code(df["system_direction"].shift(168))
+    return df
+
+
+def add_rolling_features(df):
+    df = df.copy()
+    net_history = df["net"].shift(24)
+    class_history = df["system_direction"].shift(24)
+    known_class = class_history.notna()
+    class_pos = pd.Series(np.where(known_class, class_history == "Positive", np.nan), index=df.index)
+    class_neg = pd.Series(np.where(known_class, class_history == "Negative", np.nan), index=df.index)
+    class_neu = pd.Series(np.where(known_class, class_history == "Neutral", np.nan), index=df.index)
+
+    for window in [24, 48, 168]:
+        roll = net_history.rolling(window=window, min_periods=max(6, window // 4))
+        df[f"net_roll_mean_{window}"] = roll.mean()
+        df[f"net_roll_std_{window}"] = roll.std()
+        df[f"net_roll_min_{window}"] = roll.min()
+        df[f"net_roll_max_{window}"] = roll.max()
+        df[f"net_roll_median_{window}"] = roll.median()
+
+    for window in [24, 168]:
+        min_periods = max(6, window // 4)
+        df[f"positive_ratio_{window}"] = class_pos.rolling(window, min_periods=min_periods).mean()
+        df[f"negative_ratio_{window}"] = class_neg.rolling(window, min_periods=min_periods).mean()
+        df[f"neutral_ratio_{window}"] = class_neu.rolling(window, min_periods=min_periods).mean()
+
+    df["net_diff_24_168"] = df["net_lag_24"] - df["net_lag_168"]
+    df["net_diff_48_168"] = df["net_lag_48"] - df["net_lag_168"]
+    return df
+
+
+def feature_columns(df):
+    excluded = {"dt", "net", "system_direction"}
+    return [c for c in df.columns if c not in excluded]
+
+
+def build_base_table(imbalance_data, last_datetime):
+    first_dt = pd.to_datetime(START_DATE).tz_localize("Europe/Istanbul")
+    last_dt = pd.to_datetime(last_datetime)
+    if last_dt.tzinfo is None:
+        last_dt = last_dt.tz_localize("Europe/Istanbul")
+    else:
+        last_dt = last_dt.tz_convert("Europe/Istanbul")
+
+    dates = pd.date_range(start=first_dt, end=last_dt, freq="1h")
+    df = pd.DataFrame({"dt": dates})
+    df = df.merge(imbalance_data, on="dt", how="left")
+    return df
+
+
+def build_training_data(df):
+    df = add_calendar_features(df)
+    df = add_lag_features(df)
+    df = add_rolling_features(df)
+    cols = feature_columns(df)
+    train_mask = df["system_direction"].isin(VALID_LABEL_SET)
+    train_X = df.loc[train_mask, cols].replace([np.inf, -np.inf], np.nan)
+    train_y = df.loc[train_mask, "system_direction"]
+    return df, train_X, train_y, cols
+
+
+def build_next_day_features(df, feature_cols):
+    next_day_X = df.iloc[-24:][feature_cols].replace([np.inf, -np.inf], np.nan)
+    return next_day_X
+
+
+def train_model(train_X, train_y):
+    if len(train_X) < 200 or train_y.nunique() < 2:
+        return None
+
+    class_counts = train_y.value_counts()
+    min_count = int(class_counts.min()) if len(class_counts) else 0
+    classifier = ExtraTreesClassifier(
+        n_estimators=300,
+        max_depth=14,
+        min_samples_leaf=4,
+        max_features="sqrt",
+        class_weight="balanced" if min_count >= 10 else None,
+        random_state=48,
+        n_jobs=-1,
+    )
+    return Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="median")),
+            ("classifier", classifier),
+        ]
+    ).fit(train_X, train_y)
+
+
+def seasonal_fallback(df):
+    predictions = []
+    hist = df[["dt", "net", "system_direction"]].copy()
+    for _, row in df.iloc[-24:].iterrows():
+        label = None
+        for lag_hours in [168, 336, 24, 48, 72]:
+            lag_dt = row["dt"] - pd.Timedelta(hours=lag_hours)
+            match = hist.loc[hist["dt"] == lag_dt, "system_direction"]
+            if len(match) and match.iloc[-1] in VALID_LABEL_SET:
+                label = match.iloc[-1]
+                break
+        if label is None:
+            same_hour = hist[
+                (hist["dt"] < row["dt"])
+                & (hist["dt"].dt.hour == row["dt"].hour)
+                & hist["system_direction"].isin(VALID_LABEL_SET)
+            ]
+            if len(same_hour):
+                label = same_hour.tail(8)["system_direction"].mode().iloc[0]
+            else:
+                label = "Neutral"
+        predictions.append(label)
+    return predictions
+
+
+def predict_next_day(model, df, feature_cols):
+    if model is None:
+        return seasonal_fallback(df)
+
+    next_day_X = build_next_day_features(df, feature_cols)
+    try:
+        pred = model.predict(next_day_X).tolist()
+    except Exception:
+        return seasonal_fallback(df)
+
+    pred = [p if p in VALID_LABEL_SET else "Neutral" for p in pred]
+    if len(pred) != 24:
+        pred = seasonal_fallback(df)
+    return pred[:24]
+
+
+def run_local_validation(df, feature_cols):
+    trainable = df[df["system_direction"].isin(VALID_LABEL_SET)].copy()
+    if len(trainable) < 24 * 45:
+        return None
+
+    cutoff = trainable["dt"].max() - pd.Timedelta(days=14)
+    mask_train = df["system_direction"].isin(VALID_LABEL_SET) & (df["dt"] < cutoff)
+    mask_valid = df["system_direction"].isin(VALID_LABEL_SET) & (df["dt"] >= cutoff)
+    X_train = df.loc[mask_train, feature_cols].replace([np.inf, -np.inf], np.nan)
+    y_train = df.loc[mask_train, "system_direction"]
+    X_valid = df.loc[mask_valid, feature_cols].replace([np.inf, -np.inf], np.nan)
+    y_valid = df.loc[mask_valid, "system_direction"]
+    if len(X_train) < 200 or len(X_valid) == 0 or y_train.nunique() < 2:
+        return None
+
+    model = train_model(X_train, y_train)
+    if model is None:
+        return None
+    return accuracy_score(y_valid, model.predict(X_valid))
+
+
+def main():
+    date_to_be_classified = str(datetime.now() + pd.DateOffset(1))[:10]
+    last_datetime = pd.to_datetime(date_to_be_classified) + pd.DateOffset(days=1, hours=-1)
+
+    try:
+        imbalance_data = load_data()
+        base_df = build_base_table(imbalance_data, last_datetime)
+        df, train_X, train_y, cols = build_training_data(base_df)
+        if RUN_LOCAL_VALIDATION:
+            score = run_local_validation(df, cols)
+            if score is not None:
+                print("Validation accuracy:", round(float(score), 4))
+        model = train_model(train_X, train_y)
+        predictions = predict_next_day(model, df, cols)
+    except Exception:
+        predictions = ["Neutral"] * 24
+
+    predictions = [p if p in VALID_LABEL_SET else "Neutral" for p in predictions]
+    if len(predictions) != 24:
+        predictions = (predictions + ["Neutral"] * 24)[:24]
+    print(predictions)
+
+
+if __name__ == "__main__":
+    main()
