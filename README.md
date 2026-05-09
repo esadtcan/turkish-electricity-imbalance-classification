@@ -250,9 +250,26 @@ The 14-day holdout was used as the main comparison point. V7 matched the best 14
 
 V7 was selected as the current submission because it achieved the best 7-day and 21-day validation performance while matching the best 14-day holdout score, and it remained compatible with the submission system's runtime and library constraints.
 
+## Alternative Model Experiments
+
+Alternative models are evaluated in `benchmark_models.py` so that the successful `classify.py` submission path remains unchanged. These experiments use the same V7 engineered feature matrix and the same 7, 14, and 21 day temporal holdouts.
+
+| Model | 7-day holdout | 14-day holdout | 21-day holdout |
+|---|---:|---:|---:|
+| ExtraTrees | 0.7337 | 0.7478 | 0.7089 |
+| Soft voting | 0.7101 | 0.7270 | 0.7030 |
+| RandomForest | 0.6805 | 0.7122 | 0.6495 |
+| LogisticRegression | 0.6746 | 0.7062 | 0.6277 |
+| HistGradientBoosting | 0.6391 | 0.6588 | 0.5802 |
+| Best engineered-feature KNN | 0.6450 | 0.6617 | 0.5921 |
+| Raw-window Euclidean 1-NN | 0.4083 | 0.4807 | 0.4713 |
+
+ExtraTrees remained the best and most robust model across the validation windows, so the default submission model was not changed. KNN and raw-window Euclidean 1-NN were substantially weaker than the engineered-feature tree model. Constrained DTW 1-NN is implemented as an optional course-context experiment in `benchmark_models.py`, but it is disabled by default because it is computationally expensive and should not be part of the daily submission path.
+
 ## Files
 
 - `classify.py`: final V7 submission script
+- `benchmark_models.py`: local model and nearest-neighbor benchmark script
 - `classify_helper.py`: instructor-provided helper file
 - `classify_seasonal_naive.py`: instructor example
 - `classify_differenced_lag.py`: instructor example
