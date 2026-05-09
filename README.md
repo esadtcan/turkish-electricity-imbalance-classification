@@ -12,7 +12,37 @@ Valid labels:
 
 ## Current Approach
 
-The current submission is V7.
+The current submission is V7, which combines calendar, lag, rolling, weather, regulation-volume, representation, interval, ACF, distribution, and Haar-like features. The model is trained inside `classify.py` and produces the required 24-label prediction list for the next day.
+
+`ExtraTreesClassifier` was selected because it handles nonlinear interactions, works naturally with mixed feature scales, is relatively robust to redundant engineered features, and remains efficient under the submission runtime limit.
+
+## How to Run
+
+From the repository root, run:
+
+```bash
+python classify.py
+```
+
+The final printed line should be a Python list of exactly 24 labels, for example:
+
+```python
+['Positive', 'Positive', 'Neutral', '...', 'Negative']
+```
+
+## Submission Compatibility
+
+The submitted code is compatible with the project submission rules:
+
+- uses root-level `classify.py`
+- prints exactly 24 labels
+- uses valid labels exactly as `Positive`, `Negative`, and `Neutral`
+- trains and predicts inside the script
+- avoids heavy backtesting by default
+- keeps local validation disabled by default for runtime
+- uses only libraries allowed by the project submission system
+
+The submitted code uses only libraries allowed by the project submission system. No external libraries such as LightGBM, XGBoost, sktime, tsfresh, or PyWavelets are required. It also does not require MiniROCKET or ROCKET libraries.
 
 ## V1 Approach
 
@@ -84,6 +114,8 @@ Same-hour historical features:
 
 V3 adds optional weather features through the instructor-provided Open-Meteo helper functions. Weather is used when the helper dependencies and API calls are available. If weather loading fails, the code continues with the V2 feature set and still prints a valid 24-label prediction list.
 
+Although weather features alone did not improve the 14-day holdout compared with V2, they improved the 7-day holdout and may provide useful information under changing demand conditions. Weather loading remains optional, and the code falls back safely if weather retrieval fails.
+
 Weather locations:
 
 - Istanbul
@@ -107,6 +139,8 @@ Derived weather features:
 ## V4 Additions
 
 V4 adds domain features from the imbalance sheet itself. The instructor helper does not provide direct demand, renewable generation forecast, PTF/MCP, or SMP loaders, so V4 avoids fragile extra EPIAS API calls. Instead, it uses the regulation-volume components already available in `get_imbalance_data()`.
+
+This choice prioritizes submission reliability: the submitted code avoids extra API calls that could fail during the daily grading run.
 
 Important leakage rule:
 
@@ -196,57 +230,25 @@ Manual Haar/DWT-like features:
 - Haar-style coarse-to-fine mean differences
 - levels 1, 2, and 3
 
+These are not full DWT coefficients from an external wavelet library. They are manually implemented Haar-style local contrast features using only `numpy`, which keeps the submission compatible with the allowed library list.
+
 ## Validation
 
-Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, but it is disabled by default for submission runtime. The first V1 temporal holdout check used the last 14 days as validation and achieved `0.6884272997032641` accuracy on the available data snapshot.
+Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, but it is disabled by default for submission runtime.
 
-V2 temporal validation on the same data snapshot:
+| Version | 7-day holdout | 14-day holdout | 21-day holdout |
+|---|---:|---:|---:|
+| V1 | - | 0.6884 | - |
+| V2 | 0.6391 | 0.7181 | 0.6713 |
+| V3 | 0.6864 | 0.7122 | 0.6673 |
+| V4 | 0.6923 | 0.7359 | 0.7050 |
+| V5 | 0.6923 | 0.7359 | 0.7069 |
+| V6 | 0.7160 | 0.7478 | 0.6970 |
+| V7 | 0.7337 | 0.7478 | 0.7089 |
 
-- last 7 days: `0.6390532544378699`
-- last 14 days: `0.7181008902077152`
-- last 21 days: `0.6712871287128713`
+The 14-day holdout was used as the main comparison point. V7 matched the best 14-day score from V6 while improving both the 7-day and 21-day holdouts, so V7 was selected as the current submission.
 
-The main comparison point is the 14-day holdout, where V2 improved from `0.6884272997032641` to `0.7181008902077152`.
-
-V3 temporal validation with live Open-Meteo weather features:
-
-- last 7 days: `0.6863905325443787`
-- last 14 days: `0.712166172106825`
-- last 21 days: `0.6673267326732674`
-
-The 7-day score improved with weather, while the 14-day holdout was slightly lower than V2. Weather loading remains optional in the submitted code; if the API or helper dependencies fail, the model falls back to the V2 feature set.
-
-V4 temporal validation with weather and domain lag/rolling features:
-
-- last 7 days: `0.6923076923076923`
-- last 14 days: `0.7359050445103857`
-- last 21 days: `0.7049504950495049`
-
-V4 improved the 14-day holdout from V2's `0.7181008902077152` and V3's `0.712166172106825` to `0.7359050445103857`.
-
-V5 temporal validation:
-
-- last 7 days: `0.6923076923076923`
-- last 14 days: `0.7359050445103857`
-- last 21 days: `0.7069306930693069`
-
-V5 kept the 14-day holdout equal to V4 and slightly improved the 21-day holdout.
-
-V6 temporal validation:
-
-- last 7 days: `0.7159763313609467`
-- last 14 days: `0.7477744807121661`
-- last 21 days: `0.697029702970297`
-
-V6 improved the 7-day and 14-day holdouts, but the 21-day holdout was slightly lower than V5.
-
-V7 temporal validation:
-
-- last 7 days: `0.7337278106508875`
-- last 14 days: `0.7477744807121661`
-- last 21 days: `0.7089108910891089`
-
-V7 kept the 14-day holdout equal to V6 while improving the 7-day and 21-day holdouts.
+V7 was selected as the current submission because it achieved the best 7-day and 21-day validation performance while matching the best 14-day holdout score, and it remained compatible with the submission system's runtime and library constraints.
 
 ## Files
 
