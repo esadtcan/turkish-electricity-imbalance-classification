@@ -252,11 +252,11 @@ V7 was selected as the current submission because it achieved the best 14-day an
 
 ## ExtraTrees Parameter Tuning
 
-ExtraTrees parameters are evaluated locally in `tune_extra_trees.py`. The selected setting is `n_estimators=300`, `max_depth=None`, `min_samples_leaf=4`, `max_features="sqrt"`, and `class_weight="balanced"`. A 500-tree variant reached a slightly higher 14-day score, but it reduced the 7-day and 21-day holdouts, so it was not selected as the default submission model.
+ExtraTrees parameters are evaluated locally in `experiments/tune_extra_trees.py`. The selected setting is `n_estimators=300`, `max_depth=None`, `min_samples_leaf=4`, `max_features="sqrt"`, and `class_weight="balanced"`. A 500-tree variant reached a slightly higher 14-day score, but it reduced the 7-day and 21-day holdouts, so it was not selected as the default submission model.
 
 ## Alternative Model Experiments
 
-Alternative models are evaluated in `benchmark_models.py` so that the successful `classify.py` submission path remains unchanged. These experiments use the same V7 engineered feature matrix and the same 7, 14, and 21 day temporal holdouts.
+Alternative models are evaluated in `experiments/benchmark_models.py` so that the successful `classify.py` submission path remains unchanged. These experiments use the same V7 engineered feature matrix and the same 7, 14, and 21 day temporal holdouts.
 
 | Model | 7-day holdout | 14-day holdout | 21-day holdout |
 |---|---:|---:|---:|
@@ -268,7 +268,7 @@ Alternative models are evaluated in `benchmark_models.py` so that the successful
 | Best engineered-feature KNN | 0.6450 | 0.6617 | 0.5921 |
 | Raw-window Euclidean 1-NN | 0.4083 | 0.4807 | 0.4713 |
 
-ExtraTrees remained the best and most robust model across the validation windows, so the default submission model was not changed. KNN and raw-window Euclidean 1-NN were substantially weaker than the engineered-feature tree model. Constrained DTW 1-NN is implemented as an optional course-context experiment in `benchmark_models.py`, but it is disabled by default because it is computationally expensive and should not be part of the daily submission path.
+ExtraTrees remained the best and most robust model across the validation windows, so the default submission model was not changed. KNN and raw-window Euclidean 1-NN were substantially weaker than the engineered-feature tree model. Constrained DTW 1-NN is implemented as an optional course-context experiment in `experiments/benchmark_models.py`, but it is disabled by default because it is computationally expensive and should not be part of the daily submission path.
 
 ## Experiments Not Selected
 
@@ -287,11 +287,7 @@ These results support keeping the full V7 feature set with the tuned single Extr
 ## Files
 
 - `classify.py`: final V7 submission script
-- `benchmark_models.py`: local model and nearest-neighbor benchmark script
-- `tune_extra_trees.py`: local ExtraTrees parameter tuning script
+- `experiments/`: local experiment and tuning scripts that are not part of the daily submission path
 - `classify_helper.py`: instructor-provided helper file
-- `classify_seasonal_naive.py`: instructor example
-- `classify_differenced_lag.py`: instructor example
-- `classify_weather_regression.py`: instructor example
 - `IE48B_Spring26_Project.pdf`: project description
 - `IE48B_Spring26_CodeSubmissionSystem.pdf`: code submission instructions
