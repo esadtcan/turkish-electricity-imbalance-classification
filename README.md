@@ -270,6 +270,20 @@ Alternative models are evaluated in `benchmark_models.py` so that the successful
 
 ExtraTrees remained the best and most robust model across the validation windows, so the default submission model was not changed. KNN and raw-window Euclidean 1-NN were substantially weaker than the engineered-feature tree model. Constrained DTW 1-NN is implemented as an optional course-context experiment in `benchmark_models.py`, but it is disabled by default because it is computationally expensive and should not be part of the daily submission path.
 
+## Experiments Not Selected
+
+Several local experiments were tested without changing the submitted `classify.py` path.
+
+| Experiment | Outcome |
+|---|---|
+| Broader ExtraTrees parameter search | Found higher 14-day scores, but the best candidates reduced either the 7-day or 21-day holdout. The current tuned setting remained more balanced. |
+| Multi-seed ExtraTrees averaging | Probability averaging across 3, 5, and 7 seeds did not improve the validation windows consistently. Some individual seeds improved one holdout but degraded another. |
+| SMTS-like codebook features | A 64-symbol codebook improved the 14-day and 21-day holdouts, but it reduced the 7-day holdout substantially, so it was not added to the submission model. |
+| Feature block ablation | Removing weather or SAX improved the 14-day holdout but hurt other windows. Removing domain features improved the 21-day holdout but reduced the 14-day score. |
+| Importance-based top-N feature selection | Selecting the top 50 to 220 ExtraTrees-importance features performed worse than keeping all engineered features. |
+
+These results support keeping the full V7 feature set with the tuned single ExtraTrees model as the current submission.
+
 ## Files
 
 - `classify.py`: final V7 submission script
