@@ -14,7 +14,7 @@ Valid labels:
 
 The current submission is V7, which combines calendar, lag, rolling, weather, regulation-volume, representation, interval, ACF, distribution, and Haar-like features. The model is trained inside `classify.py` and produces the required 24-label prediction list for the next day.
 
-`ExtraTreesClassifier` was selected because it handles nonlinear interactions, works naturally with mixed feature scales, is relatively robust to redundant engineered features, and remains efficient under the submission runtime limit.
+`ExtraTreesClassifier` was selected because it handles nonlinear interactions, works naturally with mixed feature scales, is relatively robust to redundant engineered features, and remains efficient under the submission runtime limit. The current tuned configuration uses 300 trees, unrestricted tree depth, `min_samples_leaf=4`, square-root feature sampling, and balanced class weights when enough class samples are available.
 
 ## How to Run
 
@@ -244,11 +244,15 @@ Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, b
 | V4 | 0.6923 | 0.7359 | 0.7050 |
 | V5 | 0.6923 | 0.7359 | 0.7069 |
 | V6 | 0.7160 | 0.7478 | 0.6970 |
-| V7 | 0.7337 | 0.7478 | 0.7089 |
+| V7 | 0.7278 | 0.7507 | 0.7109 |
 
-The 14-day holdout was used as the main comparison point. V7 matched the best 14-day score from V6 while improving both the 7-day and 21-day holdouts, so V7 was selected as the current submission.
+The 14-day holdout was used as the main comparison point. V7 improved the 14-day and 21-day holdouts compared with the previous V7 tree-depth setting, while keeping the 7-day holdout close to the earlier result.
 
-V7 was selected as the current submission because it achieved the best 7-day and 21-day validation performance while matching the best 14-day holdout score, and it remained compatible with the submission system's runtime and library constraints.
+V7 was selected as the current submission because it achieved the best 14-day and 21-day validation performance among the submission-compatible feature/model versions tested, and it remained compatible with the submission system's runtime and library constraints.
+
+## ExtraTrees Parameter Tuning
+
+ExtraTrees parameters are evaluated locally in `tune_extra_trees.py`. The selected setting is `n_estimators=300`, `max_depth=None`, `min_samples_leaf=4`, `max_features="sqrt"`, and `class_weight="balanced"`. A 500-tree variant reached a slightly higher 14-day score, but it reduced the 7-day and 21-day holdouts, so it was not selected as the default submission model.
 
 ## Alternative Model Experiments
 
@@ -256,7 +260,7 @@ Alternative models are evaluated in `benchmark_models.py` so that the successful
 
 | Model | 7-day holdout | 14-day holdout | 21-day holdout |
 |---|---:|---:|---:|
-| ExtraTrees | 0.7337 | 0.7478 | 0.7089 |
+| ExtraTrees | 0.7278 | 0.7507 | 0.7109 |
 | Soft voting | 0.7101 | 0.7270 | 0.7030 |
 | RandomForest | 0.6805 | 0.7122 | 0.6495 |
 | LogisticRegression | 0.6746 | 0.7062 | 0.6277 |
@@ -270,6 +274,7 @@ ExtraTrees remained the best and most robust model across the validation windows
 
 - `classify.py`: final V7 submission script
 - `benchmark_models.py`: local model and nearest-neighbor benchmark script
+- `tune_extra_trees.py`: local ExtraTrees parameter tuning script
 - `classify_helper.py`: instructor-provided helper file
 - `classify_seasonal_naive.py`: instructor example
 - `classify_differenced_lag.py`: instructor example

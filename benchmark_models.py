@@ -53,7 +53,7 @@ def make_feature_models():
                 "classifier",
                 ExtraTreesClassifier(
                     n_estimators=300,
-                    max_depth=14,
+                    max_depth=None,
                     min_samples_leaf=4,
                     max_features="sqrt",
                     class_weight="balanced",
