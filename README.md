@@ -12,7 +12,7 @@ Valid labels:
 
 ## Current Approach
 
-The current submission is V2.
+The current submission is V3.
 
 ## V1 Approach
 
@@ -80,6 +80,30 @@ Same-hour historical features:
 - same-hour positive, negative, and neutral class ratios over 7 and 14 days
 - differences between recent same-hour lags and same-hour averages
 
+## V3 Additions
+
+V3 adds optional weather features through the instructor-provided Open-Meteo helper functions. Weather is used when the helper dependencies and API calls are available. If weather loading fails, the code continues with the V2 feature set and still prints a valid 24-label prediction list.
+
+Weather locations:
+
+- Istanbul
+- Ankara
+- Izmir
+
+Weather variables:
+
+- temperature
+- wind speed
+- cloud cover
+- shortwave radiation
+- precipitation
+
+Derived weather features:
+
+- per-variable mean, minimum, and maximum across locations
+- heating degree from mean temperature
+- cooling degree from mean temperature
+
 ## Validation
 
 Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, but it is disabled by default for submission runtime. The first V1 temporal holdout check used the last 14 days as validation and achieved `0.6884272997032641` accuracy on the available data snapshot.
@@ -92,9 +116,15 @@ V2 temporal validation on the same data snapshot:
 
 The main comparison point is the 14-day holdout, where V2 improved from `0.6884272997032641` to `0.7181008902077152`.
 
+V3 weather API validation could not be run in the local environment because the Open-Meteo Python dependency is not available there. The fallback path was validated locally and keeps the V2 scores:
+
+- last 7 days: `0.6390532544378699`
+- last 14 days: `0.7181008902077152`
+- last 21 days: `0.6712871287128713`
+
 ## Files
 
-- `classify.py`: final V2 submission script
+- `classify.py`: final V3 submission script
 - `classify_helper.py`: instructor-provided helper file
 - `classify_seasonal_naive.py`: instructor example
 - `classify_differenced_lag.py`: instructor example

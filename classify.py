@@ -15,8 +15,11 @@ if HELPER_DIR not in sys.path:
     sys.path.insert(0, HELPER_DIR)
 
 try:
-    from classify_helper import get_imbalance_data
+    from classify_helper import get_historical_weather, get_imbalance_data, get_weather_forecast
 except ModuleNotFoundError:
+    get_historical_weather = None
+    get_weather_forecast = None
+
     def get_imbalance_data():
         imbalance_url = (
             "https://docs.google.com/spreadsheets/d/"
@@ -37,6 +40,20 @@ VALID_LABELS = ["Positive", "Negative", "Neutral"]
 VALID_LABEL_SET = set(VALID_LABELS)
 START_DATE = "2024-01-01"
 RUN_LOCAL_VALIDATION = False
+USE_WEATHER = True
+
+WEATHER_COORDINATES = [
+    [41.0082, 28.9784],
+    [39.9334, 32.8597],
+    [38.4237, 27.1428],
+]
+WEATHER_VARIABLES = [
+    "temperature_2m",
+    "wind_speed_10m",
+    "cloud_cover",
+    "shortwave_radiation",
+    "precipitation",
+]
 
 
 def make_target(df):
@@ -80,6 +97,76 @@ def load_data():
     data = data[keep_cols].dropna(subset=["dt"]).sort_values("dt")
     data = data.drop_duplicates("dt", keep="last")
     return data
+
+
+def load_weather_data():
+    if not USE_WEATHER or get_historical_weather is None or get_weather_forecast is None:
+        return None
+
+    try:
+        historical = get_historical_weather(
+            start_date=START_DATE,
+            variables=WEATHER_VARIABLES,
+            coordinates=WEATHER_COORDINATES,
+            get_forecast_data=True,
+        )
+        future = get_weather_forecast(
+            forecast_days=5,
+            past_days=30,
+            variables=WEATHER_VARIABLES,
+            coordinates=WEATHER_COORDINATES,
+            models=["ecmwf_ifs025"],
+        )
+    except Exception:
+        return None
+
+    if historical is None or future is None or len(historical) == 0 or len(future) == 0:
+        return None
+
+    historical = historical.dropna(how="all").copy()
+    future = future.dropna(how="all").copy()
+    historical.insert(0, "weather_source", "historical")
+    future.insert(0, "weather_source", "future")
+    weather = pd.concat([historical, future], axis=0, ignore_index=True)
+    if "dt" not in weather.columns:
+        return None
+
+    weather["dt"] = pd.to_datetime(weather["dt"], errors="coerce")
+    if getattr(weather["dt"].dt, "tz", None) is None:
+        weather["dt"] = weather["dt"].dt.tz_localize("Europe/Istanbul")
+    else:
+        weather["dt"] = weather["dt"].dt.tz_convert("Europe/Istanbul")
+
+    weather["weather_priority"] = weather["weather_source"].map({"historical": 2, "future": 1})
+    weather = weather.sort_values(["dt", "weather_priority"])
+    weather = weather.drop_duplicates("dt", keep="last")
+    weather = weather.drop(columns=["weather_source", "weather_priority"], errors="ignore")
+    weather = weather.sort_values("dt")
+    return weather
+
+
+def add_weather_features(df):
+    df = df.copy()
+    weather_cols = [c for c in df.columns if c.startswith("location_")]
+    if not weather_cols:
+        return df
+
+    for col in weather_cols:
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+
+    for variable in WEATHER_VARIABLES:
+        cols = [c for c in weather_cols if c.endswith(" " + variable)]
+        if not cols:
+            continue
+        df[f"weather_{variable}_mean"] = df[cols].mean(axis=1)
+        df[f"weather_{variable}_min"] = df[cols].min(axis=1)
+        df[f"weather_{variable}_max"] = df[cols].max(axis=1)
+
+    temp_col = "weather_temperature_2m_mean"
+    if temp_col in df.columns:
+        df["heating_degree"] = np.maximum(0, 15 - df[temp_col])
+        df["cooling_degree"] = np.maximum(0, df[temp_col] - 22)
+    return df
 
 
 def add_calendar_features(df):
@@ -205,7 +292,7 @@ def clean_feature_frame(features):
     return features
 
 
-def build_base_table(imbalance_data, last_datetime):
+def build_base_table(imbalance_data, last_datetime, weather_data=None):
     first_dt = pd.to_datetime(START_DATE).tz_localize("Europe/Istanbul")
     last_dt = pd.to_datetime(last_datetime)
     if last_dt.tzinfo is None:
@@ -216,10 +303,13 @@ def build_base_table(imbalance_data, last_datetime):
     dates = pd.date_range(start=first_dt, end=last_dt, freq="1h")
     df = pd.DataFrame({"dt": dates})
     df = df.merge(imbalance_data, on="dt", how="left")
+    if weather_data is not None and len(weather_data) > 0:
+        df = df.merge(weather_data, on="dt", how="left")
     return df
 
 
 def build_training_data(df):
+    df = add_weather_features(df)
     df = add_calendar_features(df)
     df = add_lag_features(df)
     df = add_rolling_features(df)
@@ -350,7 +440,8 @@ def main():
 
     try:
         imbalance_data = load_data()
-        base_df = build_base_table(imbalance_data, last_datetime)
+        weather_data = load_weather_data()
+        base_df = build_base_table(imbalance_data, last_datetime, weather_data)
         df, train_X, train_y, cols = build_training_data(base_df)
         if RUN_LOCAL_VALIDATION:
             score = run_local_validation(df, cols)
