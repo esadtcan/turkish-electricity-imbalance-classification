@@ -129,34 +129,6 @@ Domain features:
 - rolling delivered regulation balance-ratio mean and standard deviation over 24 and 168 hours
 - lagged coded instruction total and balance-ratio features
 
-## Validation
-
-Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, but it is disabled by default for submission runtime. The first V1 temporal holdout check used the last 14 days as validation and achieved `0.6884272997032641` accuracy on the available data snapshot.
-
-V2 temporal validation on the same data snapshot:
-
-- last 7 days: `0.6390532544378699`
-- last 14 days: `0.7181008902077152`
-- last 21 days: `0.6712871287128713`
-
-The main comparison point is the 14-day holdout, where V2 improved from `0.6884272997032641` to `0.7181008902077152`.
-
-V3 temporal validation with live Open-Meteo weather features:
-
-- last 7 days: `0.6863905325443787`
-- last 14 days: `0.712166172106825`
-- last 21 days: `0.6673267326732674`
-
-The 7-day score improved with weather, while the 14-day holdout was slightly lower than V2. Weather loading remains optional in the submitted code; if the API or helper dependencies fail, the model falls back to the V2 feature set.
-
-V4 temporal validation with weather and domain lag/rolling features:
-
-- last 7 days: `0.6923076923076923`
-- last 14 days: `0.7359050445103857`
-- last 21 days: `0.7049504950495049`
-
-V4 improved the 14-day holdout from V2's `0.7181008902077152` and V3's `0.712166172106825` to `0.7359050445103857`.
-
 ## V5 Additions
 
 V5 adds classical time-series representation features using only `numpy` and `pandas`. These features summarize recent net-imbalance windows without using future information.
@@ -185,6 +157,34 @@ Spectral density versus spectral concentration:
 - spectral density describes how signal power is distributed across frequencies
 - spectral concentration is a compact summary of how much of that power is concentrated in selected or dominant frequencies
 - V5 uses concentration/power summaries, not a full spectral density estimate
+
+## Validation
+
+Local validation is available in `classify.py` through `RUN_LOCAL_VALIDATION`, but it is disabled by default for submission runtime. The first V1 temporal holdout check used the last 14 days as validation and achieved `0.6884272997032641` accuracy on the available data snapshot.
+
+V2 temporal validation on the same data snapshot:
+
+- last 7 days: `0.6390532544378699`
+- last 14 days: `0.7181008902077152`
+- last 21 days: `0.6712871287128713`
+
+The main comparison point is the 14-day holdout, where V2 improved from `0.6884272997032641` to `0.7181008902077152`.
+
+V3 temporal validation with live Open-Meteo weather features:
+
+- last 7 days: `0.6863905325443787`
+- last 14 days: `0.712166172106825`
+- last 21 days: `0.6673267326732674`
+
+The 7-day score improved with weather, while the 14-day holdout was slightly lower than V2. Weather loading remains optional in the submitted code; if the API or helper dependencies fail, the model falls back to the V2 feature set.
+
+V4 temporal validation with weather and domain lag/rolling features:
+
+- last 7 days: `0.6923076923076923`
+- last 14 days: `0.7359050445103857`
+- last 21 days: `0.7049504950495049`
+
+V4 improved the 14-day holdout from V2's `0.7181008902077152` and V3's `0.712166172106825` to `0.7359050445103857`.
 
 V5 temporal validation:
 
