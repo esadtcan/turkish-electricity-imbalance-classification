@@ -116,11 +116,13 @@ V2 temporal validation on the same data snapshot:
 
 The main comparison point is the 14-day holdout, where V2 improved from `0.6884272997032641` to `0.7181008902077152`.
 
-V3 weather API validation could not be run in the local environment because the Open-Meteo Python dependency is not available there. The fallback path was validated locally and keeps the V2 scores:
+V3 temporal validation with live Open-Meteo weather features:
 
-- last 7 days: `0.6390532544378699`
-- last 14 days: `0.7181008902077152`
-- last 21 days: `0.6712871287128713`
+- last 7 days: `0.6863905325443787`
+- last 14 days: `0.712166172106825`
+- last 21 days: `0.6673267326732674`
+
+The 7-day score improved with weather, while the 14-day holdout was slightly lower than V2. Weather loading remains optional in the submitted code; if the API or helper dependencies fail, the model falls back to the V2 feature set.
 
 ## Files
 
