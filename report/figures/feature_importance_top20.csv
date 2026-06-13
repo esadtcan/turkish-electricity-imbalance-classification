@@ -1,0 +1,21 @@
+feature,group,importance,rank
+hour,Calendar,0.021927049357831994,1
+hour_cos,Calendar,0.015799386582125204,2
+same_hour_negative_ratio_14d,Same-hour,0.014700789037699119,3
+same_hour_mean_14d,Same-hour,0.012668537743326802,4
+hour_sin,Calendar,0.010296995672330285,5
+same_hour_mean_7d,Same-hour,0.009776299465345474,6
+upRegulationZeroCoded_lag_24,Domain,0.009161281187299407,7
+day_of_week,Calendar,0.00893219639885991,8
+weather_shortwave_radiation_max,Weather,0.008580410644941751,9
+upRegulationDelivered_lag_24,Domain,0.008392460012717717,10
+is_weekend,Calendar,0.008353006052152107,11
+reg_balance_ratio_lag_24,Domain,0.008133819417785767,12
+same_hour_negative_ratio_7d,Same-hour,0.008120683536915816,13
+class_lag_24,Lag,0.007699949936770075,14
+same_hour_positive_ratio_14d,Same-hour,0.007638994005508563,15
+same_hour_min_7d,Same-hour,0.007638742422361815,16
+location_001 shortwave_radiation,Other,0.007553629041491051,17
+same_hour_neutral_ratio_14d,Same-hour,0.007440087593652013,18
+same_hour_median_7d,Same-hour,0.007205433945905715,19
+net_lag_24,Lag,0.006972030347688625,20

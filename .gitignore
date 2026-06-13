@@ -1,5 +1,6 @@
 .cache.sqlite
 .cache.sqlite-*
+.DS_Store
 __pycache__/
 *.pyc
 experiments/optuna_extra_trees_trials.jsonl

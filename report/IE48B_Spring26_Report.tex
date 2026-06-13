@@ -1,0 +1,527 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{caption}
+\usepackage{float}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue
+}
+
+\setlist[itemize]{leftmargin=*, itemsep=2pt, topsep=3pt}
+\setlist[enumerate]{leftmargin=*, itemsep=2pt, topsep=3pt}
+\renewcommand{\arraystretch}{1.15}
+
+\title{\textbf{System Imbalance Classification for Turkish Electricity Markets}\\
+\large IE 48B Time Series Analytics -- Spring 2026 Project Report}
+\author{Esad Talha Can\\Student ID: 2021402153}
+\date{June 2026}
+
+\begin{document}
+\maketitle
+
+\tableofcontents
+\clearpage
+
+\begin{abstract}
+This report describes a submission pipeline for predicting the system imbalance direction of the Turkish electricity market for each of the 24 hours of the next day. The task is formulated as a three-class classification problem using the project definition
+\[
+\text{net} = \text{downRegulation} - \text{upRegulation},
+\]
+where the class is Positive if net is at least 50, Negative if net is at most -50, and Neutral otherwise. The final submission is a root-level \texttt{classify.py} script that trains a model at runtime, handles variable EPIAS data delay, and prints exactly 24 valid labels. The final model uses a rich V7 feature set with calendar, lag, rolling, weather, regulation-volume, representation, interval, autocorrelation, distribution, and Haar-like features. A tuned \texttt{ExtraTreesClassifier} was selected because it provides strong nonlinear modeling capacity while remaining compatible with the runtime and library constraints of the submission system. The selected model achieved 0.7219, 0.7804, and 0.7050 accuracy on 7-, 14-, and 21-day temporal holdouts, respectively.
+\end{abstract}
+
+\section{Introduction}
+
+Electricity markets require a continuous balance between production and consumption. When realized supply and demand deviate from scheduled positions, the system enters an imbalance state. Correctly anticipating the direction of this imbalance helps market participants plan intraday and balancing market decisions. In this project, the objective is to predict the next day's hourly system imbalance direction in the Turkish electricity market.
+
+The prediction setting is intentionally close to a real operational forecasting problem. On day \(d\), before the next-day market deadline, the model must output one class label for each hour of day \(d+1\). The final code must be self-contained in \texttt{classify.py}, must train and predict during execution, and must print a Python list of 24 labels. The main modeling challenge is that EPIAS imbalance data is released with a variable delay, so the system cannot assume that a fixed number of recent hours are available.
+
+The final approach uses a robust tabular time-series classification design. The model converts the available hourly history into a leakage-safe feature table and trains a multiclass ExtraTrees ensemble. The design emphasizes reliability, compatibility with the allowed libraries, and stable behavior under missing external data.
+
+\section{Problem Definition and Constraints}
+
+\subsection{Target Definition}
+
+The target label is derived from regulation instruction volumes rather than directly using the published system direction. For each hour,
+\[
+\text{net} = \text{downRegulation} - \text{upRegulation}.
+\]
+The label is defined as:
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Condition & Label & Interpretation \\
+\midrule
+\(\text{net} \geq 50\) & Positive & Energy surplus \\
+\(\text{net} \leq -50\) & Negative & Energy deficit \\
+\(-50 < \text{net} < 50\) & Neutral & Approximately balanced \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The model outputs exactly 24 labels for the next day. Valid labels are case-sensitive: \texttt{Positive}, \texttt{Negative}, and \texttt{Neutral}.
+
+\subsection{Operational and Submission Constraints}
+
+The implementation follows the project submission constraints:
+\begin{itemize}
+    \item The submitted Python file is root-level \texttt{classify.py}.
+    \item The script trains the model and generates the next-day prediction inside a single run.
+    \item The final printed line is a Python list of exactly 24 valid labels.
+    \item The code uses only allowed libraries: \texttt{pandas}, \texttt{numpy}, \texttt{scikit-learn}, \texttt{statsmodels}, \texttt{requests}, Open-Meteo helper-related libraries, and \texttt{Pillow}.
+    \item Heavy local validation and experiment scripts are kept outside the submission path.
+    \item The model handles variable EPIAS delay by using whatever imbalance data is available at execution time.
+\end{itemize}
+
+\section{Data Sources and Preprocessing}
+
+\subsection{Imbalance Data}
+
+The primary data source is the instructor-provided helper function for hourly imbalance data. The script reads the available observations, constructs timestamps, computes the net imbalance value, and derives the target class using the threshold rule above. The code sorts observations by timestamp and drops duplicate timestamps by keeping the most recent available row.
+
+Because the latest EPIAS imbalance rows may be delayed, the feature construction does not assume a fixed 6-hour or 12-hour delay. Instead, the script creates a continuous hourly table up to the end of the prediction day and merges all currently available imbalance observations. Missing future target values remain unavailable and are never used as labels.
+
+For the local report run, the helper returned 56,208 hourly imbalance rows covering 2020-01-01 through 2026-05-30. After timestamp alignment and feature-table construction, 21,192 modeling rows were available, of which 21,144 had valid target labels for training and validation.
+
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Metric & Value \\
+\midrule
+Imbalance rows loaded & 56,208 \\
+Imbalance date range & 2020-01-01 to 2026-05-30 \\
+Modeling rows after alignment & 21,192 \\
+Training rows after target filtering & 21,144 \\
+Final V7 feature count & 297 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The resulting class distribution is imbalanced. Negative is the majority class, Positive is also frequent, and Neutral is rare. This explains why Neutral is harder to predict and why validation accuracy is mostly driven by Positive/Negative decisions.
+
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Class & Count & Share \\
+\midrule
+Negative & 12,362 & 58.47\% \\
+Positive & 7,007 & 33.14\% \\
+Neutral & 1,775 & 8.39\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Weather Data}
+
+Weather features are loaded through the instructor-provided Open-Meteo helper functions when available. The model uses three representative Turkish locations: Istanbul, Ankara, and Izmir. The variables are temperature, wind speed, cloud cover, shortwave radiation, and precipitation. Historical and forecast data are merged by timestamp, and weather loading is optional: if the API call or helper dependency fails, the script continues without weather features and still produces a valid prediction list.
+
+\subsection{Domain Data}
+
+The imbalance sheet also contains regulation-volume components, including coded and delivered up/down regulation values. Rather than adding fragile extra EPIAS API calls for demand, renewable forecasts, PTF, MCP, or SMP, the final model uses only domain variables already provided by the helper. This choice improves daily grading reliability.
+
+\subsection{Missing Values and Fallback}
+
+All model features are converted to numeric values, infinite values are replaced by missing values, and a median imputer is applied inside the model pipeline. If data loading, model training, or prediction fails, the code falls back to a seasonal lag-based method that still returns exactly 24 valid labels.
+
+Missing values are expected in this setting because the latest imbalance data can be delayed, weather forecasts can occasionally be unavailable, and long-lag or long-window features cannot be computed at the beginning of a history segment. Table~\ref{tab:missing} summarizes the observed missingness during the local report run.
+
+\begin{table}[H]
+\centering
+\caption{Missing-value summary from the local report run.}
+\label{tab:missing}
+\begin{tabular}{lr}
+\toprule
+Area & Missingness \\
+\midrule
+Target/net fields & 48 rows (0.23\%) \\
+Weather features & 0.34\% median feature missingness \\
+Training feature matrix & 0.90\% cell-level missingness \\
+Rows with at least one missing feature & 88.78\% \\
+Next-day prediction matrix & 26.49\% cell-level missingness \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The row-level missing rate in the training matrix is high because many rows have at least one unavailable lag, ratio, or long-window feature. However, the cell-level missing rate is only 0.90\%, so the feature table is mostly observed. The next-day prediction matrix has higher missingness because some features naturally depend on information that may not yet be published for the latest hours. Median imputation and the fallback predictor are therefore important parts of the operational design rather than only defensive programming details.
+
+\section{Feature Engineering}
+
+The final V7 feature set combines several categories of leakage-safe predictors. Most features are based on at least a 24-hour lag, so the model does not use imbalance values that would not be available at next-day prediction time.
+
+The final feature matrix contains 297 columns. Table~\ref{tab:featurecounts} shows how many features are contributed by each block. The largest contribution comes from TSBF-like interval summaries, followed by regulation-domain features and rolling statistics.
+
+\begin{table}[H]
+\centering
+\caption{Feature counts by engineering block in the final V7 model.}
+\label{tab:featurecounts}
+\begin{tabular}{lr}
+\toprule
+Feature block & Number of features \\
+\midrule
+Calendar & 9 \\
+Lag & 11 \\
+Rolling & 36 \\
+Same-hour seasonal history & 15 \\
+Regulation/domain proxy & 45 \\
+Weather & 17 \\
+PAA & 11 \\
+SAX-like counts & 8 \\
+Spectral / DFT & 16 \\
+TSBF-like interval & 76 \\
+ACF & 10 \\
+Distribution & 14 \\
+Haar-style local contrast & 14 \\
+Other helper-derived / uncategorized & 15 \\
+\textbf{Total V7 features} & \textbf{297} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Feature missingness also differs by block. Calendar variables are always available. Regulation-domain ratio features have the highest missingness because some denominators are zero or some latest regulation components are delayed. This supports the use of a model pipeline with median imputation.
+
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Feature block & Cell-level missing rate \\
+\midrule
+Calendar & 0.00\% \\
+Lag & 0.79\% \\
+Rolling & 0.21\% \\
+Domain proxy & 4.13\% \\
+Weather & 0.11\% \\
+Interval & 0.42\% \\
+Haar-style local contrast & 0.51\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Calendar and Lag Features}
+
+Calendar variables include hour of day, day of week, weekend flag, month, day of year, and cyclic sine/cosine encodings for hour and day of year. Lag features include net imbalance lags at 24, 48, 72, 168, and 336 hours, together with lagged class encodings.
+
+\subsection{Rolling and Same-Hour Features}
+
+Rolling features summarize recent history with mean, standard deviation, minimum, maximum, median, quantiles, range, interquartile range, and slope over 24-, 48-, and 168-hour windows. Class ratio features summarize the recent Positive, Negative, and Neutral distribution. Same-hour historical features use the last 7 and 14 observations from the same hour of the day, capturing repeated daily and weekly behavior.
+
+\subsection{Weather and Domain Features}
+
+Weather features include mean, minimum, and maximum values across locations for each variable, plus heating and cooling degree transformations. Domain features use lagged and rolling regulation-volume quantities, such as delivered regulation total, delivered balance ratio, coded instruction total, and coded instruction balance ratio.
+
+\subsection{Time-Series Representation Features}
+
+The model also uses classical time-series representation ideas implemented with only \texttt{numpy} and \texttt{pandas}. Piecewise Aggregate Approximation (PAA) summarizes daily and weekly windows. SAX-like symbol-ratio features measure the share of standardized observations assigned to four amplitude regions within recent windows. They do not construct SAX words, a vocabulary, or a TF-IDF representation. Spectral features include low-order DFT magnitudes, total power, dominant spectral concentration, low-frequency power share, 24-hour cycle power share, and spectral entropy.
+
+\subsection{Interval, ACF, Distribution, and Haar-Like Features}
+
+Fixed TSBF-like interval features split recent history into seven daily subwindows and four six-hour subwindows and compute interval statistics and class ratios. The intervals are deterministic rather than randomly sampled, which improves reproducibility and submission runtime. Additional V7 features include rolling autocorrelation at multiple lags, skewness, kurtosis, median absolute deviation, mean absolute change, zero crossings, threshold crossings around \(\pm 50\), and manually implemented Haar-style local contrast features. These Haar-style features are not full wavelet coefficients from an external library; they are simple coarse-to-fine mean differences computed with \texttt{numpy}.
+
+\section{Iterative Feature Development}
+
+The model was developed incrementally. Each version added a targeted group of features or modeling improvements, and the decision to keep the final design was based on temporal validation rather than random cross-validation.
+
+\begin{longtable}{p{0.12\textwidth}p{0.36\textwidth}p{0.42\textwidth}}
+\caption{Iterative development of the feature set.}\\
+\toprule
+Version & Main addition & Motivation \\
+\midrule
+\endfirsthead
+\toprule
+Version & Main addition & Motivation \\
+\midrule
+\endhead
+V1 & Calendar and basic lag features & Establish a simple, robust, leakage-safe baseline with no fragile external dependencies. \\
+V2 & Rolling statistics, class ratios, and same-hour history & Capture recent regimes, volatility, and repeated hourly patterns. \\
+V3 & Optional weather features & Add exogenous demand-related signals while preserving safe fallback behavior. \\
+V4 & Regulation-volume domain features & Use market-specific information already available in the imbalance data source. \\
+V5 & PAA, SAX-like, and spectral features & Add representation and frequency-domain information from recent net windows. \\
+V6 & TSBF-like interval summaries & Summarize local subwindows inside daily and weekly histories. \\
+V7 & ACF, distribution, Haar-like features, and final tuning & Capture serial dependence, distribution shape, local contrasts, and optimize ExtraTrees parameters. \\
+\bottomrule
+\end{longtable}
+
+\section{Modeling Approach}
+
+\subsection{Final Classifier}
+
+The final classifier is an \texttt{ExtraTreesClassifier}. This model was selected because it can model nonlinear interactions, works naturally with mixed feature scales, is relatively robust to redundant engineered features, and remains efficient under the runtime limit.
+
+The selected parameter configuration is:
+\begin{itemize}
+    \item \texttt{n\_estimators = 200}
+    \item \texttt{criterion = "entropy"}
+    \item \texttt{max\_depth = 26}
+    \item \texttt{min\_samples\_split = 24}
+    \item \texttt{min\_samples\_leaf = 1}
+    \item \texttt{max\_features = 0.70}
+    \item \texttt{bootstrap = True}
+    \item \texttt{max\_samples = 0.50}
+    \item \texttt{class\_weight = "balanced"} when enough samples are available
+    \item \texttt{random\_state = 11}
+\end{itemize}
+
+\subsection{Why Not a More Complex Model?}
+
+Several more complex alternatives were considered, including DTW-based nearest neighbors and SMTS-like codebook features. These were kept as local experiments because they either increased runtime risk or did not improve validation consistently. Libraries such as LightGBM, XGBoost, tsfresh, sktime, PyWavelets, and MiniROCKET/ROCKET were not used because they are outside the allowed submission library list.
+
+\section{Validation Design}
+
+\subsection{Temporal Holdouts}
+
+The validation design uses temporal holdouts rather than random splits. For a holdout of \(k\) days, all available labeled observations before the cutoff are used for training, and the last \(k\) days are used for validation. The main comparison point is the 14-day holdout; 7-, 21-, and 30-day holdouts are used as robustness checks.
+
+\subsection{Leakage Prevention}
+
+The feature generation is designed to avoid target leakage. Rolling, interval, representation, ACF, distribution, and Haar-like features are computed from shifted historical net values, generally using a 24-hour base lag. Lagged class-ratio features use shifted historical labels only. Weather features are exogenous and do not use imbalance labels. Local experiments that learned additional representations, such as the SMTS-like codebook, fit those representation models only on the training period before evaluating the validation period.
+
+\section{Experimental Results}
+
+\subsection{Version-Level Validation}
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Version & 7-day holdout & 14-day holdout & 21-day holdout \\
+\midrule
+V1 & -- & 0.6884 & -- \\
+V2 & 0.6391 & 0.7181 & 0.6713 \\
+V3 & 0.6864 & 0.7122 & 0.6673 \\
+V4 & 0.6923 & 0.7359 & 0.7050 \\
+V5 & 0.6923 & 0.7359 & 0.7069 \\
+V6 & 0.7160 & 0.7478 & 0.6970 \\
+V7 & 0.7219 & 0.7804 & 0.7050 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The results show that feature engineering and parameter optimization improved the main 14-day holdout from 0.6884 in V1 to 0.7804 in the final V7 submission.
+
+\subsection{Parameter Optimization}
+
+The final Optuna search optimized the 14-day holdout first and then evaluated the best candidates on 7-, 21-, and 30-day holdouts.
+
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+Model / candidate & 7-day & 14-day & 21-day & 30-day \\
+\midrule
+Previous tuned ExtraTrees & 0.7278 & 0.7507 & 0.7109 & 0.6186 \\
+Trial 370 family & 0.7219 & 0.7804 & 0.7050 & 0.6269 \\
+Trial 95 & 0.7101 & 0.7715 & 0.7149 & 0.6227 \\
+Trial 240 family & 0.6923 & 0.7715 & 0.6970 & 0.6366 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Trial 370 was selected because it produced the strongest 14-day holdout and improved the 30-day holdout compared with the previous tuned model. The 7-day and 21-day scores decreased slightly, but the tradeoff was acceptable because the 14-day holdout was the main selection criterion.
+
+\subsection{Alternative Model Experiments}
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Model & 7-day holdout & 14-day holdout & 21-day holdout \\
+\midrule
+ExtraTrees & 0.7219 & 0.7804 & 0.7050 \\
+Soft voting & 0.7101 & 0.7270 & 0.7030 \\
+RandomForest & 0.6805 & 0.7122 & 0.6495 \\
+LogisticRegression & 0.6746 & 0.7062 & 0.6277 \\
+HistGradientBoosting & 0.6391 & 0.6588 & 0.5802 \\
+Best engineered-feature KNN & 0.6450 & 0.6617 & 0.5921 \\
+Raw-window Euclidean 1-NN & 0.4083 & 0.4807 & 0.4713 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The ExtraTrees model dominated the alternative scikit-learn models and nearest-neighbor baselines on the main validation windows. This supports the choice of a tree ensemble over linear, gradient histogram, voting, and distance-based baselines for the engineered V7 feature set.
+
+\subsection{Feature Importance Diagnostics}
+
+Feature importance was computed from the final ExtraTrees model trained on all available labeled rows. These values are impurity-based model diagnostics rather than causal effects, so they should be interpreted as indicators of how the fitted ensemble uses the engineered variables. Importance can also be affected by feature redundancy and by the number of features in each block.
+
+\begin{center}
+\begin{tabular}{rllr}
+\toprule
+Rank & Feature & Block & Importance \\
+\midrule
+1 & \texttt{hour} & Calendar & 0.0219 \\
+2 & \texttt{hour\_cos} & Calendar & 0.0158 \\
+3 & \texttt{same\_hour\_negative\_ratio\_14d} & Same-hour & 0.0147 \\
+4 & \texttt{same\_hour\_mean\_14d} & Same-hour & 0.0127 \\
+5 & \texttt{hour\_sin} & Calendar & 0.0103 \\
+6 & \texttt{same\_hour\_mean\_7d} & Same-hour & 0.0098 \\
+7 & \texttt{upRegulationZeroCoded\_lag\_24} & Domain & 0.0092 \\
+8 & \texttt{day\_of\_week} & Calendar & 0.0089 \\
+9 & \texttt{weather\_shortwave\_radiation\_max} & Weather & 0.0086 \\
+10 & \texttt{upRegulationDelivered\_lag\_24} & Domain & 0.0084 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The top individual features are dominated by hour-of-day, same-hour history, and short-lag regulation-domain variables. This is consistent with the forecasting setting: imbalance behavior has strong intraday structure and recent same-hour dynamics.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/feature_importance_by_block.png}
+\caption{Feature importance grouped by engineering block for the final V7 ExtraTrees model.}
+\label{fig:blockimportance}
+\end{figure}
+
+At the block level, TSBF-like interval features have the highest total importance share at 22.4\%, followed by regulation-domain features at 12.4\%, same-hour seasonal history at 10.1\%, and calendar features at 8.5\%. This supports the final design choice of combining local interval summaries with market-specific regulation information and regular hourly seasonality.
+
+\subsection{Latest Class-Level Diagnostic}
+
+After additional May 2026 data became available, a latest rolling 14-day diagnostic was run for the period ending 2026-05-30. This diagnostic is not used to replace the model-selection table above, because that table reflects the development and tuning experiments, but it is useful for understanding class-level behavior under the newest available regime.
+
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+Actual / predicted & Negative & Positive & Neutral \\
+\midrule
+Negative & 24 & 75 & 0 \\
+Positive & 27 & 205 & 0 \\
+Neutral & 2 & 4 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+Class & Precision & Recall & F1-score & Support \\
+\midrule
+Negative & 0.4528 & 0.2424 & 0.3158 & 99 \\
+Positive & 0.7218 & 0.8836 & 0.7946 & 232 \\
+Neutral & 0.0000 & 0.0000 & 0.0000 & 6 \\
+\midrule
+Weighted average & 0.6300 & 0.6795 & 0.6398 & 337 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The latest class-level diagnostic confirms the main limitation of the model: Neutral is rare and was not predicted in this window. The model is strongest on Positive hours, while many Negative hours are confused with Positive. This supports the discussion that overall accuracy alone is not sufficient for fully understanding the multiclass behavior.
+
+\section{Hourly Error Analysis}
+
+Hourly diagnostics show that the most difficult hours are concentrated around the day boundary and evening transition periods.
+
+\begin{center}
+\begin{tabular}{ccccc}
+\toprule
+Hour & 7-day & 14-day & 21-day & Note \\
+\midrule
+0 & 0.7143 & 0.5714 & 0.4286 & Weak on longer holdouts \\
+1 & 0.8571 & 0.7143 & 0.5714 & Night-start transition \\
+2 & 0.7143 & 0.6429 & 0.5714 & Night-start transition \\
+19 & 0.5714 & 0.6429 & 0.5238 & Evening transition \\
+20 & 0.4286 & 0.7143 & 0.7619 & Weak in the 7-day window \\
+22 & 0.7143 & 0.7143 & 0.5714 & Late evening transition \\
+23 & 0.6250 & 0.6000 & 0.5000 & Day-end transition \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The strongest hours are generally morning and midday periods, especially hours 7, 9, 11, 13, and 15. Most errors are Positive/Negative confusions. Neutral is rarely predicted because it is rare in the recent validation data.
+
+\section{Experiments Not Selected}
+
+Several experiments were implemented locally but not included in the final submission path. The decision was based on temporal validation results rather than qualitative preference. Table~\ref{tab:notselected} summarizes the main quantitative evidence.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Quantitative summary of experiments not selected for the final submission.}
+\label{tab:notselected}
+\begin{tabular}{p{0.25\textwidth}ccccp{0.25\textwidth}}
+\toprule
+Experiment & 7-day & 14-day & 21-day & 30-day & Decision reason \\
+\midrule
+Final selected ExtraTrees & 0.7219 & 0.7804 & 0.7050 & 0.6269 & Reference model. \\
+Previous tuned ExtraTrees & 0.7278 & 0.7507 & 0.7109 & 0.6186 & Better 7/21, but much weaker on the main 14-day criterion. \\
+Best 3-seed ExtraTrees average & 0.7041 & 0.7478 & 0.7129 & -- & Averaging did not improve the main holdout and reduced 7-day performance. \\
+SMTS-like codebook, 64 symbols & 0.6686 & 0.7507 & 0.7129 & -- & Some longer-window benefit, but severe 7-day degradation. \\
+Remove weather features & 0.6923 & 0.7656 & 0.7050 & -- & Improved 14-day, but reduced 7-day and did not improve 21-day. \\
+Remove SAX-like features & 0.6982 & 0.7656 & 0.6832 & -- & Improved 14-day, but substantially reduced 21-day. \\
+Remove domain features & 0.7219 & 0.7389 & 0.7228 & -- & Improved 21-day, but reduced the primary 14-day score. \\
+Top-80 importance features & 0.6805 & 0.7448 & 0.6891 & -- & Feature selection was worse than using the full engineered set. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The table shows why the alternatives were not selected. Some variants improved one validation window, but none provided a better overall tradeoff under the predefined priority on the 14-day holdout. The SMTS-like features are a useful example: they increased the 21-day score relative to the selected model, but the 7-day score dropped from 0.7219 to 0.6686. Similarly, removing weather or SAX features improved the 14-day score relative to earlier baselines, but not relative to the final optimized ExtraTrees model.
+
+The DTW-based nearest-neighbor experiment was also excluded. The raw-window Euclidean 1-NN baseline already performed poorly, with 0.4083, 0.4807, and 0.4713 accuracy on the 7-, 14-, and 21-day holdouts. Constrained DTW was kept as a course-context experiment because it is computationally more expensive and was not suitable for the daily submission path under the runtime-focused design criteria.
+
+\section{Discussion}
+
+\subsection{Strengths}
+
+The final system is robust and submission-compatible. It handles variable data delays, uses only allowed libraries in the submitted script, avoids fixed assumptions about EPIAS reporting latency, and falls back safely if data or weather retrieval fails. The feature set captures multiple time-series perspectives: calendar structure, short- and long-term lags, rolling regimes, same-hour history, domain volumes, weather conditions, spectral summaries, interval summaries, serial dependence, and local contrasts.
+
+\subsection{Limitations}
+
+The Neutral class is rare in recent data, and the model rarely predicts it. This is partly a class imbalance issue and partly a consequence of optimizing accuracy, where Positive/Negative decisions dominate the scoring. The 30-day holdout remains relatively low, suggesting that the imbalance process can shift across longer horizons. Weather features also have mixed effects: they can help under changing demand conditions, but their validation impact is not uniformly positive across all holdout windows.
+
+\subsection{Decision Rationale}
+
+The selected final model reflects a pragmatic tradeoff. Trial 370 provides the strongest 14-day holdout and improves the 30-day holdout relative to the previous tuned model, while maintaining acceptable 7- and 21-day scores. More complex representations and alternative classifiers did not provide consistent enough gains to justify additional submission risk.
+
+\subsection{Runtime and Submission Reliability}
+
+The submitted path keeps heavy experiments disabled by default. The root-level script only loads the currently available data, builds features, trains the final model, predicts the next day, and prints the required list. A local class-level validation run with model training and reporting took 22.9 seconds, while these validation diagnostics are not executed during normal submission. The grading system has already run the submitted \texttt{classify.py} successfully with return code 0, \texttt{classification\_count = 24}, and \texttt{fallback\_used = false}.
+
+\begin{table}[H]
+\centering
+\caption{Operational flow of the submitted \texttt{classify.py} pipeline.}
+\label{tab:pipeline}
+\begin{tabular}{p{0.17\textwidth}p{0.34\textwidth}p{0.34\textwidth}}
+\toprule
+Step & Main action & Reliability note \\
+\midrule
+Load data & Read imbalance data with the instructor helper and optionally read weather data. & Weather loading is optional; the script continues if retrieval fails. \\
+Build target & Compute \(\text{net} = \text{downRegulation} - \text{upRegulation}\) and assign the three project labels. & Missing future labels are never used for training. \\
+Engineer features & Build calendar, lag, rolling, weather, domain, representation, interval, ACF, distribution, and Haar-style features. & Features use shifted history to avoid future leakage. \\
+Train model & Fit median imputation and the tuned ExtraTrees classifier. & Heavy validation and experiments are disabled by default. \\
+Predict output & Build the next day's 24 feature rows and predict labels. & Seasonal fallback returns 24 valid labels if model prediction fails. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+One successful grading-system run produced a valid next-day output containing 24 labels for classification date 2026-05-10. The output had 19 Positive labels followed by 5 Negative labels, demonstrating that the submitted file satisfies the required output format.
+
+\section{Potential Extensions}
+
+Several additional feature families could be evaluated in future work. Rolling stationarity and regime indicators, such as ADF statistics, AR(1) persistence, PACF values, and local mean or variance shifts, may help distinguish stable imbalance regimes from transition periods. A full SAX-VSM representation could construct SAX words and apply training-only TF-IDF weighting, preserving sequential motifs that are not captured by the current symbol-ratio summaries. Random interval features could also complement the fixed TSBF-like blocks by sampling multiple interval lengths and locations with a fixed seed.
+
+Additional market fundamentals, including demand forecasts, renewable generation forecasts, PTF/MCP/SMP values, and interconnector flows, may provide more direct physical and economic signals if they become available through a reliable data source. These extensions were not included in the final submission because they require additional runtime, external data dependencies, or further leakage-safe temporal validation.
+
+\section{Conclusion}
+
+The final submission uses a tuned ExtraTrees classifier trained on a V7 engineered feature set. The model is implemented entirely in \texttt{classify.py}, produces exactly 24 valid next-day labels, handles missing or delayed data gracefully, and remains within the allowed library and runtime constraints. The iterative development process improved the main validation score from 0.6884 in V1 to 0.7804 in the final V7 model on the 14-day temporal holdout. The final design is therefore a robust and practical solution for the project objective.
+
+\section*{References}
+
+\begin{itemize}
+    \item IE 48B Time Series Analytics, Spring 2026 Project: \textit{System Imbalance Classification for Turkish Electricity Markets}.
+    \item IE 48B Project Report Evaluation Rubric, Spring 2026.
+    \item EPIAS Transparency Platform. \url{https://seffaflik.epias.com.tr/}
+    \item Open-Meteo Weather API. \url{https://open-meteo.com/}
+    \item Pedregosa et al. (2011). Scikit-learn: Machine Learning in Python. \textit{Journal of Machine Learning Research}.
+    \item Lin, Keogh, Lonardi, and Chiu (2003). A symbolic representation of time series, with implications for streaming algorithms.
+    \item Baydogan, Runger, and Tuv (2013). A bag-of-features framework to classify time series.
+    \item Baydogan and Runger (2015). Learning a symbolic representation for multivariate time series classification.
+\end{itemize}
+
+\end{document}

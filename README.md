@@ -1,6 +1,8 @@
-# IE48B Spring 2026 Project
+# Turkish Electricity Market System Imbalance Classification
 
 System imbalance classification for Turkish electricity markets.
+
+This public repository is a portfolio copy of the IE48B Spring 2026 project. It preserves the project development history while excluding instructor-provided helper files and course documents.
 
 The submission file is `classify.py`. It trains a multiclass classifier and prints a Python list with exactly 24 labels for the next day.
 
@@ -14,7 +16,7 @@ Valid labels:
 
 The current submission is V7, which combines calendar, lag, rolling, weather, regulation-volume, representation, interval, ACF, distribution, and Haar-like features. The model is trained inside `classify.py` and produces the required 24-label prediction list for the next day.
 
-`ExtraTreesClassifier` was selected because it handles nonlinear interactions, works naturally with mixed feature scales, is relatively robust to redundant engineered features, and remains efficient under the submission runtime limit. The current tuned configuration uses 300 trees, unrestricted tree depth, `min_samples_leaf=4`, square-root feature sampling, and balanced class weights when enough class samples are available.
+`ExtraTreesClassifier` was selected because it handles nonlinear interactions, works naturally with mixed feature scales, is relatively robust to redundant engineered features, and remains efficient under the submission runtime limit. The final configuration uses 200 trees, entropy splits, maximum depth 26, 70% feature sampling, bootstrap sampling, and balanced class weights when enough class samples are available.
 
 ## How to Run
 
@@ -314,8 +316,10 @@ These results support keeping the full V7 feature set with the tuned single Extr
 
 ## Files
 
-- `classify.py`: final V7 submission script
-- `experiments/`: local experiment and tuning scripts that are not part of the daily submission path
-- `classify_helper.py`: instructor-provided helper file
-- `IE48B_Spring26_Project.pdf`: project description
-- `IE48B_Spring26_CodeSubmissionSystem.pdf`: code submission instructions
+- `classify.py`: final V7 classification script
+- `experiments/`: local validation, benchmarking, tuning, ablation, and diagnostic scripts
+- `report/IE48B_Spring26_Report.pdf`: final project report
+- `report/IE48B_Spring26_Report.tex`: LaTeX report source
+- `report/IE48B_Spring26_Report.docx`: Word version generated from the LaTeX source
+
+Instructor-provided helper files and course documents are intentionally not included in this public copy.
